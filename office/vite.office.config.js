@@ -24,18 +24,20 @@ const FIRST_SAFE_VITE_FOR_NETWORK_DEV_SERVER = {
 
 function refuseVulnerableVite() {
   const installed = JSON.parse(readFileSync(new URL('node_modules/vite/package.json', ROOT), 'utf8')).version;
-  const [major, minor, patch] = installed.split(/[.-]/).map(Number);
+  const isStableRelease = /^[0-9]+\.[0-9]+\.[0-9]+$/.test(installed);
+  const [major, minor, patch] = installed.split('.').map(Number);
   const firstSafe =
     FIRST_SAFE_VITE_FOR_NETWORK_DEV_SERVER[`${major}.${minor}`] ?? FIRST_SAFE_VITE_FOR_NETWORK_DEV_SERVER[major];
   const newerThanTable = major > 8 || (major === 8 && minor > 3);
   const isSafe =
-    newerThanTable ||
+    isStableRelease &&
+    (newerThanTable ||
     (firstSafe !== undefined &&
-      (minor > firstSafe[1] || (minor === firstSafe[1] && patch >= firstSafe[2])));
+      (minor > firstSafe[1] || (minor === firstSafe[1] && patch >= firstSafe[2]))));
   if (!isSafe)
     throw new Error(
       `[office] Vite ${installed} has GHSA-p4f5-76q4-ffq7 (dev server RCE) and GHSA-8g5g-mxqh-grgj. ` +
-        'Refusing to serve the office network. Update vite in package-lock.json.',
+        'Refusing to serve the office network (prereleases are refused too). Update vite in package-lock.json.',
     );
 }
 

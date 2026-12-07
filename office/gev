@@ -62,7 +62,7 @@ cmd_status() {
 warn_if_overridden() {
   local name="$1" other
   for other in .env.local .env.development .env.development.local; do
-    if [ -f "$REPO/$other" ] && grep -q -E "^${name}=" "$REPO/$other"; then
+    if [ -f "$REPO/$other" ] && grep -q -E "^[[:space:]]*(export[[:space:]]+)?${name}[[:space:]]*=" "$REPO/$other"; then
       say "WARNING: $other also sets $name and wins over .env; remove it there."
     fi
   done
@@ -79,7 +79,7 @@ write_env_line() {
   ENV_TMP="$(umask 077; mktemp "$REPO/.env.XXXXXX")"
   if [ -f "$ENV_FILE" ]; then
     local status=0
-    grep -v -E "^${name}=" "$ENV_FILE" > "$ENV_TMP" || status=$?
+    grep -v -E "^[[:space:]]*(export[[:space:]]+)?${name}[[:space:]]*=" "$ENV_FILE" > "$ENV_TMP" || status=$?
     [ "$status" -le 1 ] || die "could not read .env; nothing changed"
   fi
   if [ -n "$value" ]; then printf '%s=%s\n' "$name" "$value" >> "$ENV_TMP"; fi
@@ -108,7 +108,7 @@ cmd_key() {
   fi
   value="${value%$'\r'}"
   [ -n "$value" ] || die "empty value, nothing changed"
-  [[ "$value" =~ ^[^[:space:]\"\'#\$\\]{8,4096}$ ]] || die "value has spaces, quotes, #, \$ or \\ (or is too short); nothing changed"
+  [[ "$value" =~ ^[^[:space:]\"\'\`#\$\\]{8,4096}$ ]] || die "value has spaces, quotes, backticks, #, \$ or \\ (or is too short); nothing changed"
   write_env_line "$name" "$value"
   say "$name saved, fingerprint $(printf '%s' "$value" | sha256sum | cut -c1-8)"
   unset value
@@ -122,7 +122,8 @@ cmd_delete_key() {
   local name
   name="$(checked_key_name "$1")"
   write_env_line "$name"
-  say "$name removed"
+  say "$name removed from .env"
+  warn_if_overridden "$name"
   restart_app
   doctor
 }
@@ -131,6 +132,7 @@ cmd_update() {
   sudo -n "$SYSTEMCTL" stop gev.service || die "stop failed (sudo rule missing?)"
   say "stopped; updating..."
   if git -C "$REPO" pull --ff-only && (cd "$REPO" && npm ci --no-audit --no-fund); then
+    sudo -n "$SYSTEMCTL" restart gev-tiles.service || say "WARNING: map cache did not restart; see: gev l"
     sudo -n "$SYSTEMCTL" start gev.service
     wait_until_app_answers
   else
