@@ -72,14 +72,23 @@ ENV_TMP=""
 cleanup_env_tmp() { if [ -n "$ENV_TMP" ]; then rm -f "$ENV_TMP"; fi; }
 trap cleanup_env_tmp EXIT
 
+refuse_env_gev_cannot_parse() {
+  [ -f "$ENV_FILE" ] || return 0
+  local odd plain_line
+  plain_line=$'^[[:space:]]*(#.*)?$|^[A-Za-z_][A-Za-z0-9_]*=[^"\'`[:space:]]*$'
+  odd="$(grep -n -v -E "$plain_line" "$ENV_FILE" | cut -d: -f1 | tr '\n' ' ')" || true
+  [ -z "$odd" ] || die ".env lines $odd are quoted, multi-line or not NAME=value; fix them by hand first, nothing changed"
+}
+
 write_env_line() {
   local name="$1" value="${2:-}"
+  refuse_env_gev_cannot_parse
   exec 9>"$ENV_LOCK"
   flock -w 10 9 || die "another gev is writing .env; try again"
   ENV_TMP="$(umask 077; mktemp "$REPO/.env.XXXXXX")"
   if [ -f "$ENV_FILE" ]; then
     local status=0
-    grep -v -E "^[[:space:]]*(export[[:space:]]+)?${name}[[:space:]]*=" "$ENV_FILE" > "$ENV_TMP" || status=$?
+    grep -v -E "^${name}=" "$ENV_FILE" > "$ENV_TMP" || status=$?
     [ "$status" -le 1 ] || die "could not read .env; nothing changed"
   fi
   if [ -n "$value" ]; then printf '%s=%s\n' "$name" "$value" >> "$ENV_TMP"; fi
