@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import { mergeConfig } from 'vite';
 import upstream from '../vite.config.js';
+
+// Without working IPv6, Node drops an IPv4 connect after 250 ms and then times
+// out on far servers (NASA FIRMS takes about 300 ms). curl does not.
+net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 
 const ROOT = new URL('../', import.meta.url);
 
