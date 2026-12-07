@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 ENV_FILE="$REPO/.env"
+ENV_LOCK="$REPO/.env.lock"
 PORT="${GEV_PORT:-4173}"
 SYSTEMCTL="$(command -v systemctl || echo /run/current-system/sw/bin/systemctl)"
+TILE_STATE=/var/lib/gev-tiles
 
 usage() {
   cat <<'HELP'
@@ -12,51 +15,92 @@ gev: run God's Eye View's office server with one-letter commands.
   gev s          status: services, map cache, configured keys
   gev k NAME     set a key in .env (value from stdin or a hidden prompt), restart
   gev k          list the key names you can set
+  gev d NAME     remove a key from .env, restart
   gev r          restart the app
-  gev u          update: pull this branch, npm ci, restart
+  gev u          update: stop, pull this branch, npm ci, start
   gev l          last 60 log lines
-Whole words work too (status, key, restart, update, logs).
+Whole words work too (status, key, delete, restart, update, logs).
 HELP
 }
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'gev: %s\n' "$*" >&2; exit 1; }
 
-allowed_names() {
-  grep -oE '^#? ?[A-Z][A-Z0-9_]+=' "$REPO/.env.example" | tr -d '# =' | sort -u
+credential_names() {
+  grep -oE '^#? ?[A-Z][A-Z0-9_]+=' "$REPO/.env.example" | tr -d '# =' \
+    | grep -E '_(KEY|TOKEN|SECRET|CLIENT_ID)$' | grep -v '^VITE_' | sort -u
+}
+
+wait_until_app_answers() {
+  for _ in $(seq 1 45); do
+    if curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/"; then say "app is up"; return 0; fi
+    sleep 1
+  done
+  die "app did not answer in 45 s; see: gev l"
 }
 
 restart_app() {
   sudo -n "$SYSTEMCTL" restart gev.service || die "restart failed (sudo rule missing?)"
   say "restarting..."
-  for _ in $(seq 1 30); do
-    if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/"; then say "app is up"; return 0; fi
-    sleep 1
-  done
-  die "app did not come back in 30 s; see: gev l"
+  wait_until_app_answers
 }
 
 doctor() { (cd "$REPO" && npm run -s doctor 2>&1 | sed -n '/Configured providers/,/^$/p'); }
 
 cmd_status() {
-  for u in gev gev-tiles; do printf '%-10s %s\n' "$u" "$("$SYSTEMCTL" is-active "$u.service" 2>/dev/null || true)"; done
-  local cache=/var/lib/gev-tiles
-  if [ -d "$cache/cache" ]; then
-    say "map cache  $(du -sh "$cache/cache" 2>/dev/null | cut -f1)"
-    if [ -r "$cache/logs/access.log" ]; then
-      awk '{n[$2]++} END {printf "map tiles  %d from cache, %d downloaded\n", n["HIT"]+n["REVALIDATED"]+n["STALE"]+n["UPDATING"], n["MISS"]+n["EXPIRED"]}' "$cache/logs/access.log"
-    fi
+  for unit in gev gev-tiles; do printf '%-10s %s\n' "$unit" "$("$SYSTEMCTL" is-active "$unit.service" 2>/dev/null || true)"; done
+  if [ -d "$TILE_STATE/cache/tiles" ]; then
+    say "map cache  $(du -sh "$TILE_STATE/cache/tiles" 2>/dev/null | cut -f1)"
   fi
-  say "branch     $(git -C "$REPO" rev-parse --abbrev-ref HEAD) $(git -C "$REPO" log -1 --format='%h %cd' --date=short)"
+  if [ -r "$TILE_STATE/logs/access.log" ]; then
+    awk '{n[$2]++} END {printf "map tiles  %d from cache, %d downloaded\n", n["HIT"]+n["REVALIDATED"]+n["STALE"]+n["UPDATING"], n["MISS"]+n["EXPIRED"]}' "$TILE_STATE/logs/access.log"
+  fi
+  say "version    $(git -C "$REPO" rev-parse --abbrev-ref HEAD) $(git -C "$REPO" log -1 --format='%h %cd' --date=short)"
   doctor
 }
 
+warn_if_overridden() {
+  local name="$1" other
+  for other in .env.local .env.development .env.development.local; do
+    if [ -f "$REPO/$other" ] && grep -q -E "^${name}=" "$REPO/$other"; then
+      say "WARNING: $other also sets $name and wins over .env; remove it there."
+    fi
+  done
+}
+
+ENV_TMP=""
+cleanup_env_tmp() { if [ -n "$ENV_TMP" ]; then rm -f "$ENV_TMP"; fi; }
+trap cleanup_env_tmp EXIT
+
+write_env_line() {
+  local name="$1" value="${2:-}"
+  exec 9>"$ENV_LOCK"
+  flock -w 10 9 || die "another gev is writing .env; try again"
+  ENV_TMP="$(umask 077; mktemp "$REPO/.env.XXXXXX")"
+  if [ -f "$ENV_FILE" ]; then
+    local status=0
+    grep -v -E "^${name}=" "$ENV_FILE" > "$ENV_TMP" || status=$?
+    [ "$status" -le 1 ] || die "could not read .env; nothing changed"
+  fi
+  if [ -n "$value" ]; then printf '%s=%s\n' "$name" "$value" >> "$ENV_TMP"; fi
+  chmod 600 "$ENV_TMP"
+  mv -f "$ENV_TMP" "$ENV_FILE"
+  ENV_TMP=""
+  exec 9>&-
+}
+
+checked_key_name() {
+  local name
+  name="$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')"
+  [[ "$name" =~ ^[A-Z][A-Z0-9_]{2,63}$ ]] || die "not a key name: ${1:-}"
+  credential_names | grep -Fxq -- "$name" || die "unknown key name: $name (run: gev k)"
+  printf '%s' "$name"
+}
+
 cmd_key() {
-  local name="${1:-}"
-  if [ -z "$name" ]; then say "Key names you can set:"; allowed_names | column -c 100; return 0; fi
-  name="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
-  allowed_names | grep -qx "$name" || die "unknown key name: $name (run: gev k)"
-  local value
+  if [ -z "${1:-}" ]; then say "Key names you can set:"; credential_names | column -c 100; return 0; fi
+  local name value
+  name="$(checked_key_name "$1")"
   if [ -t 0 ]; then
     IFS= read -r -s -p "Paste $name (hidden), then Enter: " value; echo
   else
@@ -64,22 +108,35 @@ cmd_key() {
   fi
   value="${value%$'\r'}"
   [ -n "$value" ] || die "empty value, nothing changed"
-  [[ "$value" =~ ^[^[:space:]\"\'#]{8,4096}$ ]] || die "value has spaces, quotes or # (or is too short), nothing changed"
-  local tmp
-  tmp="$(umask 077; mktemp "$REPO/.env.XXXXXX")"
-  { [ -f "$ENV_FILE" ] && grep -v -E "^${name}=" "$ENV_FILE" || true; printf '%s=%s\n' "$name" "$value"; } > "$tmp"
-  chmod 600 "$tmp"
-  mv -f "$tmp" "$ENV_FILE"
+  [[ "$value" =~ ^[^[:space:]\"\'#\$\\]{8,4096}$ ]] || die "value has spaces, quotes, #, \$ or \\ (or is too short); nothing changed"
+  write_env_line "$name" "$value"
   say "$name saved, fingerprint $(printf '%s' "$value" | sha256sum | cut -c1-8)"
   unset value
+  warn_if_overridden "$name"
+  restart_app
+  doctor
+}
+
+cmd_delete_key() {
+  [ -n "${1:-}" ] || die "which key? gev d NAME"
+  local name
+  name="$(checked_key_name "$1")"
+  write_env_line "$name"
+  say "$name removed"
   restart_app
   doctor
 }
 
 cmd_update() {
-  git -C "$REPO" pull --ff-only
-  (cd "$REPO" && npm ci --no-audit --no-fund)
-  restart_app
+  sudo -n "$SYSTEMCTL" stop gev.service || die "stop failed (sudo rule missing?)"
+  say "stopped; updating..."
+  if git -C "$REPO" pull --ff-only && (cd "$REPO" && npm ci --no-audit --no-fund); then
+    sudo -n "$SYSTEMCTL" start gev.service
+    wait_until_app_answers
+  else
+    sudo -n "$SYSTEMCTL" start gev.service || true
+    die "update failed; the app was started again on what is checked out now. See above."
+  fi
 }
 
 cmd_logs() { journalctl -u gev.service -u gev-tiles.service -n 60 --no-pager -o cat; }
@@ -87,6 +144,7 @@ cmd_logs() { journalctl -u gev.service -u gev-tiles.service -n 60 --no-pager -o 
 case "${1:-h}" in
   s|st|stat|status) cmd_status ;;
   k|key|keys)       shift; cmd_key "${1:-}" ;;
+  d|del|delete)     shift; cmd_delete_key "${1:-}" ;;
   r|re|restart)     restart_app ;;
   u|up|update)      cmd_update ;;
   l|log|logs)       cmd_logs ;;

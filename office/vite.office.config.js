@@ -3,10 +3,10 @@ import { mergeConfig } from 'vite';
 import upstream from '../vite.config.js';
 
 const ROOT = new URL('../', import.meta.url);
-const TILE_CACHE = process.env.GEV_TILE_CACHE_URL || 'http://127.0.0.1:4180';
 
 const ESRI = ["'https://services.arcgisonline.com/", "globalThis.location.origin + '/_tiles/esri/"];
 const REEARTH = ["'https://terrain.reearth.land/", "globalThis.location.origin + '/_tiles/reearth/"];
+
 const REWRITES = [
   ['src/maps/attribution.js', ESRI, 2],
   ['src/maps/globeEngine.js', ESRI, 1],
@@ -14,8 +14,34 @@ const REWRITES = [
   ['src/maps/keylessTerrain.js', REEARTH, 1],
 ];
 
+const FIRST_SAFE_VITE_FOR_NETWORK_DEV_SERVER = {
+  6: [6, 4, 6],
+  7: [7, 3, 8],
+  '8.1': [8, 1, 7],
+  '8.2': [8, 2, 5],
+  '8.3': [8, 3, 7],
+};
+
+function refuseVulnerableVite() {
+  const installed = JSON.parse(readFileSync(new URL('node_modules/vite/package.json', ROOT), 'utf8')).version;
+  const [major, minor, patch] = installed.split(/[.-]/).map(Number);
+  const firstSafe =
+    FIRST_SAFE_VITE_FOR_NETWORK_DEV_SERVER[`${major}.${minor}`] ?? FIRST_SAFE_VITE_FOR_NETWORK_DEV_SERVER[major];
+  const newerThanTable = major > 8 || (major === 8 && minor > 3);
+  const isSafe =
+    newerThanTable ||
+    (firstSafe !== undefined &&
+      (minor > firstSafe[1] || (minor === firstSafe[1] && patch >= firstSafe[2])));
+  if (!isSafe)
+    throw new Error(
+      `[office] Vite ${installed} has GHSA-p4f5-76q4-ffq7 (dev server RCE) and GHSA-8g5g-mxqh-grgj. ` +
+        'Refusing to serve the office network. Update vite in package-lock.json.',
+    );
+}
+
 const count = (text, needle) => text.split(needle).length - 1;
-function checkRewrites() {
+
+function warnWhenUpstreamMovedAMapUrl() {
   for (const [file, [from], expected] of REWRITES) {
     let found = 0;
     try {
@@ -31,9 +57,10 @@ function checkRewrites() {
   }
 }
 
-function officeTileCache() {
+function sameOriginMapUrls() {
   return {
     name: 'gev-office-tile-cache',
+    apply: 'serve',
     enforce: 'pre',
     transform(code, id) {
       const path = id.split('?')[0];
@@ -46,10 +73,12 @@ function officeTileCache() {
 }
 
 export default async (env) => {
-  checkRewrites();
+  refuseVulnerableVite();
+  warnWhenUpstreamMovedAMapUrl();
   const base = typeof upstream === 'function' ? await upstream(env) : upstream;
+  const tileCache = process.env.GEV_TILE_CACHE_URL || 'http://127.0.0.1:4180';
   return mergeConfig(base, {
-    plugins: [officeTileCache()],
-    server: { proxy: { '/_tiles': { target: TILE_CACHE, changeOrigin: false } } },
+    plugins: [sameOriginMapUrls()],
+    server: { proxy: { '/_tiles': { target: tileCache, changeOrigin: false } } },
   });
 };
