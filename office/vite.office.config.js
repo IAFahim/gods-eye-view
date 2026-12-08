@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
 import net from 'node:net';
 import { mergeConfig } from 'vite';
 import upstream from '../vite.config.js';
@@ -79,13 +80,38 @@ function sameOriginMapUrls() {
   };
 }
 
+// Browsers allow the microphone only over https. The app refuses key-spending
+// requests that come through a reverse proxy, so it terminates TLS itself: a
+// second listener beside the plain one, off until a certificate is configured.
+function officeHttps() {
+  return {
+    name: 'gev-office-https',
+    configureServer(server) {
+      const { GEV_TLS_CERT, GEV_TLS_KEY, GEV_TLS_PORT = '443' } = process.env;
+      if (!GEV_TLS_CERT || !GEV_TLS_KEY || !server.httpServer) return;
+      const off = (error) => console.warn(`[office] https is off: ${error.code ?? error.message}`);
+      let secure;
+      try {
+        secure = createServer({ cert: readFileSync(GEV_TLS_CERT), key: readFileSync(GEV_TLS_KEY) }, server.middlewares);
+      } catch (error) {
+        off(error);
+        return;
+      }
+      secure.on('error', off);
+      secure.on('upgrade', (...args) => server.httpServer.emit('upgrade', ...args));
+      server.httpServer.once('listening', () => secure.listen(Number(GEV_TLS_PORT), '0.0.0.0'));
+      server.httpServer.once('close', () => secure.close());
+    },
+  };
+}
+
 export default async (env) => {
   refuseVulnerableVite();
   warnWhenUpstreamMovedAMapUrl();
   const base = typeof upstream === 'function' ? await upstream(env) : upstream;
   const tileCache = process.env.GEV_TILE_CACHE_URL || 'http://127.0.0.1:4180';
   return mergeConfig(base, {
-    plugins: [sameOriginMapUrls()],
+    plugins: [sameOriginMapUrls(), officeHttps()],
     server: { proxy: { '/_tiles': { target: tileCache, changeOrigin: false } } },
   });
 };
