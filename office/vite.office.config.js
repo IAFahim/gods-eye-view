@@ -105,13 +105,46 @@ function officeHttps() {
   };
 }
 
+// Office start is quiet. On a browser's first visit, Smart Layers (the feeds
+// that switch themselves on as you zoom), the first-launch window and the
+// Stories card start off, so the globe opens without thousands of live
+// contacts and their downloads. Written once per browser: whatever the visitor
+// turns back on afterwards is kept. GEV_QUIET_START=0 turns this off.
+const QUIET_START = `try{var s=localStorage;if(s.getItem('gev:office-quiet-start:v1')!=='1'){s.setItem('gev:smart-layers:v1','0');s.setItem('gev:first-run-mission:v1','suppressed');s.setItem('gevStoriesPopSeen','1');s.setItem('gev:office-quiet-start:v1','1');}}catch(e){}`;
+
+// Served as its own file: the app's Content-Security-Policy (script-src 'self')
+// refuses inline scripts. A classic script in <head> runs before the app's module.
+const QUIET_START_PATH = '/office-quiet-start.js';
+
+function officeQuietStart() {
+  const on = process.env.GEV_QUIET_START !== '0';
+  // Returns nothing on purpose: a function returned from configureServer is
+  // run by Vite as a post hook.
+  const serve = ({ middlewares }) => {
+    middlewares.use(QUIET_START_PATH, (req, res) => {
+      res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.end(QUIET_START);
+    });
+  };
+  return {
+    name: 'gev-office-quiet-start',
+    configureServer: on ? serve : undefined,
+    configurePreviewServer: on ? serve : undefined,
+    transformIndexHtml() {
+      if (!on) return undefined;
+      return [{ tag: 'script', attrs: { src: QUIET_START_PATH }, injectTo: 'head-prepend' }];
+    },
+  };
+}
+
 export default async (env) => {
   refuseVulnerableVite();
   warnWhenUpstreamMovedAMapUrl();
   const base = typeof upstream === 'function' ? await upstream(env) : upstream;
   const tileCache = process.env.GEV_TILE_CACHE_URL || 'http://127.0.0.1:4180';
   return mergeConfig(base, {
-    plugins: [sameOriginMapUrls(), officeHttps()],
+    plugins: [sameOriginMapUrls(), officeHttps(), officeQuietStart()],
     server: { proxy: { '/_tiles': { target: tileCache, changeOrigin: false } } },
   });
 };
