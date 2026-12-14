@@ -11,9 +11,20 @@ This folder is an add-on. It changes no upstream file, so merging upstream
 - **One app server.** The office opens `http://<server>:4173`. Data feeds
   (satellites, aircraft details, launches, terrain heights, places) were
   already fetched and cached on the server by upstream (`.gev-cache/`).
+- **A built app.** `serve.sh` serves a production build: a few dozen files
+  instead of about 250 dev modules, so a far or slow link loads the app in
+  seconds. On a phone on mobile data, through a relay: about 8 s for the first
+  visit and 2 s after that, against 45 s from the dev server. It rebuilds only
+  when the code, `package-lock.json` or an `.env` file changed (the map keys
+  are baked into the build), and starts the dev server if a build fails.
+- **A quiet start.** On a browser's first visit, Smart Layers (the feeds that
+  switch themselves on as you zoom), the first-launch window and the Stories
+  card start off, so the globe opens without thousands of live contacts.
+  Whatever the visitor turns on afterwards is kept. `GEV_QUIET_START=0` turns
+  this off.
 - **One map cache.** The browser normally downloads the default map straight
   from Esri (World Imagery) and Re:Earth (terrain). `vite.office.config.js`
-  points those URLs at the same-origin path `/_tiles/...`, and the dev server
+  points those URLs at the same-origin path `/_tiles/...`, and the app server
   forwards that path to `nginx.conf`, a disk cache on `127.0.0.1:4180`.
   Each tile crosses the internet once and is then served from the server.
 - **Same rules as upstream.** Same-origin paths keep the app's
@@ -34,8 +45,13 @@ npm ci
 mkdir -p /var/lib/gev-tiles/{logs,tmp,cache}
 sed 's/@RESOLVER@/127.0.0.1/' office/nginx.conf > /var/lib/gev-tiles/nginx.conf   # your DNS server
 nginx -p /var/lib/gev-tiles/ -c /var/lib/gev-tiles/nginx.conf -e stderr &
-npm run dev -- --config office/vite.office.config.js --host 0.0.0.0 --port 4173 --strictPort
+office/serve.sh       # builds when needed (about a minute), then serves on :4173
 ```
+
+The build is kept in `.gev-cache/office-dist/`. Unknown paths, such as
+`/.env`, get the app's own page (the single-page fallback), never a file from
+the repository. For development, `npm run dev -- --config office/vite.office.config.js`
+still runs the dev server.
 
 `GEV_TILE_CACHE_URL` changes where the cache is (default `http://127.0.0.1:4180`).
 A hostname other than an IP must be listed in `GEV_ALLOWED_HOSTS` in `.env`.
@@ -48,8 +64,8 @@ On a server, run both as services named `gev` and `gev-tiles`. Then
 | `gev s` | status: services, map cache size and hits, configured keys |
 | `gev k NAME` | set a key in `.env` from a hidden prompt or stdin, restart, show status |
 | `gev k` | list the key names `.env.example` documents |
-| `gev r` | restart the app |
-| `gev u` | pull this branch, `npm ci`, restart |
+| `gev r` | restart the app (rebuilds first if the code or a key changed) |
+| `gev u` | pull this branch, `npm ci`, build, restart |
 | `gev l` | last 60 log lines |
 
 `gev k` never prints a key or takes it as an argument. It shows an

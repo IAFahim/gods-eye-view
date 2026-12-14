@@ -17,7 +17,7 @@ gev: run God's Eye View's office server with one-letter commands.
   gev k          list the key names you can set
   gev d NAME     remove a key from .env, restart
   gev r          restart the app
-  gev u          update: stop, pull this branch, npm ci, start
+  gev u          update: stop, pull this branch, npm ci, build, start
   gev l          last 60 log lines
 Whole words work too (status, key, delete, restart, update, logs).
 HELP
@@ -32,16 +32,16 @@ credential_names() {
 }
 
 wait_until_app_answers() {
-  for _ in $(seq 1 45); do
+  for _ in $(seq 1 240); do
     if curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/"; then say "app is up"; return 0; fi
     sleep 1
   done
-  die "app did not answer in 45 s; see: gev l"
+  die "app did not answer in 4 minutes; see: gev l"
 }
 
 restart_app() {
+  say "restarting (it rebuilds first when the code or a key changed: about a minute)..."
   sudo -n "$SYSTEMCTL" restart gev.service || die "restart failed (sudo rule missing?)"
-  say "restarting..."
   wait_until_app_answers
 }
 
@@ -142,6 +142,7 @@ cmd_update() {
   say "stopped; updating..."
   if git -C "$REPO" pull --ff-only && (cd "$REPO" && npm ci --no-audit --no-fund); then
     sudo -n "$SYSTEMCTL" restart gev-tiles.service || say "WARNING: map cache did not restart; see: gev l"
+    say "building and starting (about a minute)..."
     sudo -n "$SYSTEMCTL" start gev.service
     wait_until_app_answers
   else

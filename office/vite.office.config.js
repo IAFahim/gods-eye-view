@@ -68,7 +68,6 @@ function warnWhenUpstreamMovedAMapUrl() {
 function sameOriginMapUrls() {
   return {
     name: 'gev-office-tile-cache',
-    apply: 'serve',
     enforce: 'pre',
     transform(code, id) {
       const path = id.split('?')[0];
@@ -84,25 +83,24 @@ function sameOriginMapUrls() {
 // requests that come through a reverse proxy, so it terminates TLS itself: a
 // second listener beside the plain one, off until a certificate is configured.
 function officeHttps() {
-  return {
-    name: 'gev-office-https',
-    configureServer(server) {
-      const { GEV_TLS_CERT, GEV_TLS_KEY, GEV_TLS_PORT = '443' } = process.env;
-      if (!GEV_TLS_CERT || !GEV_TLS_KEY || !server.httpServer) return;
-      const off = (error) => console.warn(`[office] https is off: ${error.code ?? error.message}`);
-      let secure;
-      try {
-        secure = createServer({ cert: readFileSync(GEV_TLS_CERT), key: readFileSync(GEV_TLS_KEY) }, server.middlewares);
-      } catch (error) {
-        off(error);
-        return;
-      }
-      secure.on('error', off);
-      secure.on('upgrade', (...args) => server.httpServer.emit('upgrade', ...args));
-      server.httpServer.once('listening', () => secure.listen(Number(GEV_TLS_PORT), '0.0.0.0'));
-      server.httpServer.once('close', () => secure.close());
-    },
+  // The same listener for the dev server and for `vite preview` (a build).
+  const install = (server) => {
+    const { GEV_TLS_CERT, GEV_TLS_KEY, GEV_TLS_PORT = '443' } = process.env;
+    if (!GEV_TLS_CERT || !GEV_TLS_KEY || !server.httpServer) return;
+    const off = (error) => console.warn(`[office] https is off: ${error.code ?? error.message}`);
+    let secure;
+    try {
+      secure = createServer({ cert: readFileSync(GEV_TLS_CERT), key: readFileSync(GEV_TLS_KEY) }, server.middlewares);
+    } catch (error) {
+      off(error);
+      return;
+    }
+    secure.on('error', off);
+    secure.on('upgrade', (...args) => server.httpServer.emit('upgrade', ...args));
+    server.httpServer.once('listening', () => secure.listen(Number(GEV_TLS_PORT), '0.0.0.0'));
+    server.httpServer.once('close', () => secure.close());
   };
+  return { name: 'gev-office-https', configureServer: install, configurePreviewServer: install };
 }
 
 // Office start is quiet. On a browser's first visit, Smart Layers (the feeds
