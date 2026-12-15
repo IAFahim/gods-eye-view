@@ -1,0 +1,234 @@
+/**
+ * Office add-on entry: the Regions board (county lists, pins with notes),
+ * shared through the mapboard service (gev proxies it at /_board).
+ *
+ * This file stays small. It adds the panel shell to gev's left rail (or, on
+ * a phone, a launcher and a bottom sheet) and loads the board itself once
+ * the app has settled, so a first visit stays quiet. The county map (5 MB)
+ * loads only when someone opens the County lists tab.
+ */
+import './board.css';
+import { watch } from 'vue';
+import { usePanelChromeStore } from '../../src/ui/stores/panelChrome.js';
+
+const PANEL_ID = 'office-board';
+const RAIL_ICON = 'map';
+const SETTLE_MS = 4000;
+
+function waitFor(test, timeoutMs) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const tick = () => {
+      const value = test();
+      if (value) return resolve(value);
+      if (Date.now() - started > timeoutMs) return resolve(null);
+      setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+
+const ICON_MAP =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 9 2.4 3 4.6v17l6-2.1 6 2.1 6-2.2v-17Zm-5.25.2 4.5 1.6v13l-4.5-1.6Zm-5.25 1 3.75-1.3v13l-3.75 1.4Zm15 12.6-3.75 1.3v-13l3.75-1.4Z"/></svg>';
+const ICON_CLOSE =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5.3 12 10.9l5.6-5.6 1.1 1.1-5.6 5.6 5.6 5.6-1.1 1.1-5.6-5.6-5.6 5.6-1.1-1.1 5.6-5.6-5.6-5.6Z"/></svg>';
+
+function buildShell() {
+  const panel = document.createElement('div');
+  panel.id = PANEL_ID;
+  panel.dataset.panelId = PANEL_ID;
+  panel.className = 'panel-collapsible collapsed office-board';
+  panel.innerHTML = `
+    <div data-panel-surface class="ob-surface">
+      <header data-panel-header class="ob-header">
+        <button type="button" class="ob-grab" aria-label="Make the sheet taller" hidden></button>
+        <span class="ob-header-icon">${ICON_MAP}</span>
+        <h2 class="panel-title panel-surface-title">REGIONS</h2>
+        <button type="button" class="ob-close" aria-label="Close Regions">${ICON_CLOSE}</button>
+      </header>
+      <div data-panel-body data-rail-scroller class="ob-body">
+        <div class="ob-mount"><p class="ob-boot">Loading the board…</p></div>
+      </div>
+    </div>`;
+  const launcher = document.createElement('button');
+  launcher.type = 'button';
+  launcher.className = 'ob-launcher';
+  launcher.setAttribute('aria-label', 'Regions and notes');
+  launcher.title = 'Regions and notes';
+  launcher.innerHTML = ICON_MAP;
+  launcher.hidden = true;
+  return {
+    panel,
+    launcher,
+    mount: panel.querySelector('.ob-mount'),
+    body: panel.querySelector('.ob-body'),
+    close: panel.querySelector('.ob-close'),
+    grab: panel.querySelector('.ob-grab'),
+  };
+}
+
+async function boot() {
+  const gev = await waitFor(
+    () =>
+      window.__godsEyeView?.viewer &&
+      document.getElementById('left-panel-stack') &&
+      window.__godsEyeView,
+    180_000,
+  );
+  if (!gev) return;
+  const stack = document.getElementById('left-panel-stack');
+  const shell = buildShell();
+  const { panel, launcher } = shell;
+  const chrome = usePanelChromeStore();
+  const isMobile = () => document.body.classList.contains('mobile-shell');
+  const railItem = () => document.querySelector(`[data-rail-item="${PANEL_ID}"]`);
+
+  let board = null;
+  let loading = null;
+  const loadBoard = () =>
+    (loading ??= import('./main.js')
+      .then(({ createBoard }) => {
+        board = createBoard({ gev, shell: api });
+        board.setMobile(isMobile());
+        board.setOpen(isOpen());
+        return board;
+      })
+      .catch((error) => {
+        loading = null;
+        shell.mount.innerHTML = '';
+        const p = document.createElement('p');
+        p.className = 'ob-boot ob-boot--error';
+        p.textContent = `The board could not load: ${error.message}`;
+        shell.mount.append(p);
+        console.error('office board failed to load', error);
+      }));
+
+  const isOpen = () => !panel.classList.contains('collapsed');
+  function present(open) {
+    panel.classList.toggle('collapsed', !open);
+    launcher.setAttribute('aria-expanded', String(open));
+    launcher.classList.toggle('is-open', open);
+    if (!open) setPeek(false);
+    sheetState();
+    if (open) loadBoard();
+    board?.setOpen(open);
+  }
+
+  // Phone sheet: tall for reading and typing, short ("peek") while picking
+  // on the map. gev's search dock hides under an open sheet, as it does under
+  // gev's own sheets, and the map credits ride above it.
+  const isPeek = () => panel.classList.contains('ob-sheet--peek');
+  function setPeek(on) {
+    panel.classList.toggle('ob-sheet--peek', on);
+    shell.grab.setAttribute('aria-label', on ? 'Make the sheet taller' : 'Make the sheet shorter');
+    sheetState();
+  }
+  function sheetState() {
+    const sheet = isMobile() && isOpen();
+    document.body.classList.toggle('office-board-sheet', sheet);
+    shell.grab.hidden = !isMobile();
+    measureCover();
+  }
+  function measureCover() {
+    const cover = isMobile() && isOpen() ? Math.max(0, innerHeight - panel.getBoundingClientRect().top) : 0;
+    document.body.style.setProperty('--ob-sheet-cover', `${Math.round(cover)}px`);
+    return cover;
+  }
+  new ResizeObserver(() => measureCover()).observe(panel);
+  shell.grab.addEventListener('click', () => setPeek(!isPeek()));
+
+  // Desktop: PanelChrome owns disclosure (one open panel per side); the
+  // rail asks it, and this mirrors what it presents.
+  watch(
+    () => chrome.panels[PANEL_ID]?.collapsed,
+    (collapsed) => {
+      if (collapsed === undefined || isMobile()) return;
+      present(!collapsed);
+    },
+  );
+
+  const api = {
+    mount: shell.mount,
+    setPeek(on) {
+      if (isMobile()) setPeek(on);
+    },
+    /** Share of the screen height the open sheet covers (0 on a desktop). */
+    coverFraction() {
+      return innerHeight ? measureCover() / innerHeight : 0;
+    },
+    open() {
+      if (isOpen()) return;
+      if (isMobile()) present(true);
+      else railItem()?.click();
+    },
+    close() {
+      if (!isOpen()) return;
+      if (isMobile()) present(false);
+      else railItem()?.click();
+    },
+    focusEditor() {
+      requestAnimationFrame(() =>
+        panel.querySelector('.ob-editor-title')?.focus({ preventScroll: false }),
+      );
+    },
+    scrollToPin(id) {
+      requestAnimationFrame(() =>
+        panel
+          .querySelector(`[data-pin="${CSS.escape(id ?? '')}"]`)
+          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      );
+    },
+  };
+
+  shell.close.addEventListener('click', () => api.close());
+  panel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !board?.state.dropping) {
+      api.close();
+      railItem()?.focus();
+    }
+  });
+  launcher.addEventListener('click', () => {
+    if (isOpen()) return api.close();
+    // One sheet at a time on a phone: close gev's own sheet first.
+    document.querySelector('#mobile-tab-bar [aria-pressed="true"], #mobile-tab-bar [aria-selected="true"]')?.click();
+    present(true);
+  });
+
+  // Where the panel lives: the left rail on a desktop, a sheet on a phone.
+  function place() {
+    const mobile = isMobile();
+    panel.classList.toggle('ob-sheet', mobile);
+    launcher.hidden = !mobile;
+    sheetState();
+    if (mobile && panel.parentElement !== document.body) {
+      present(false);
+      document.body.append(panel);
+    } else if (!mobile && panel.parentElement !== stack) {
+      present(false);
+      stack.append(panel);
+    }
+    board?.setMobile(mobile);
+  }
+  document.body.append(launcher);
+  place();
+  new MutationObserver(() => {
+    place();
+    // A gev sheet opening on a phone closes this one.
+    if (isMobile() && document.body.hasAttribute('data-mobile-sheet') && isOpen()) present(false);
+  }).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-mobile-sheet'] });
+
+  // The rail shows a generic glyph for panels it has no entry for.
+  const fixIcon = () => {
+    const icon = railItem()?.querySelector('.ui-icon');
+    if (icon && icon.textContent !== RAIL_ICON) icon.textContent = RAIL_ICON;
+  };
+  const rail = document.querySelector('.gev-panel-rail--left');
+  if (rail) new MutationObserver(fixIcon).observe(rail, { childList: true, subtree: true, characterData: true });
+  fixIcon();
+
+  // Shared pins appear once the app has settled, without opening anything.
+  const settle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 1));
+  setTimeout(() => settle(() => loadBoard(), { timeout: 5000 }), SETTLE_MS);
+}
+
+boot();

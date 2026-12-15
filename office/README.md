@@ -35,6 +35,20 @@ This folder is an add-on. It changes no upstream file, so merging upstream
   Esri's terms do not allow bulk downloading.
 - **A warning instead of a silent bypass.** If an upstream update moves one
   of those URLs, the server log says `[office] WARNING ...` at start-up.
+- **Regions board** (`board/`). A **REGIONS** panel on the left rail (on a
+  phone, a map button and a bottom sheet):
+  - **County lists.** Click a state, then click counties to add or remove
+    them. Search by name or FIPS, paste a list ("Travis County, TX", one per
+    line), and copy it or save it as CSV or JSON. Each list has its own
+    colour on the map.
+  - **Pins & notes.** Drop a pin, give it a title, a note and a colour.
+  - **Shared.** Lists and pins are shared with everyone and survive restarts.
+    Deleting can be undone. They live in a separate small service, which
+    the app server forwards `/_board` to (`GEV_BOARD_URL`, default
+    `http://127.0.0.1:4190`). That service keeps a SQLite database with full
+    history and timed backups, and other map tools can use it too.
+  - The 3,235 county shapes (about 1.5 MB) load only when someone opens
+    County lists. `GEV_OFFICE_BOARD=0` turns the panel off.
 
 ## Run it
 

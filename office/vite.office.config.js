@@ -136,13 +136,42 @@ function officeQuietStart() {
   };
 }
 
+// The Regions board (office/board/): county lists and pins with notes, kept by
+// the mapboard service and proxied below on this origin at /_board. Injected before Vite
+// reads the page, so it is built with the app and shares the app's modules
+// (Cesium, the pointer and the label host keep state per module).
+// GEV_OFFICE_BOARD=0 leaves it out.
+const BOARD_ENTRY = '/office/board/entry.js';
+
+function officeBoard() {
+  const on = process.env.GEV_OFFICE_BOARD !== '0';
+  return {
+    name: 'gev-office-board',
+    transformIndexHtml: {
+      order: 'pre',
+      handler() {
+        if (!on) return undefined;
+        return [{ tag: 'script', attrs: { type: 'module', src: BOARD_ENTRY }, injectTo: 'body' }];
+      },
+    },
+  };
+}
+
 export default async (env) => {
   refuseVulnerableVite();
   warnWhenUpstreamMovedAMapUrl();
   const base = typeof upstream === 'function' ? await upstream(env) : upstream;
   const tileCache = process.env.GEV_TILE_CACHE_URL || 'http://127.0.0.1:4180';
+  const board = process.env.GEV_BOARD_URL || 'http://127.0.0.1:4190';
   return mergeConfig(base, {
-    plugins: [sameOriginMapUrls(), officeHttps(), officeQuietStart()],
-    server: { proxy: { '/_tiles': { target: tileCache, changeOrigin: false } } },
+    plugins: [sameOriginMapUrls(), officeHttps(), officeQuietStart(), officeBoard()],
+    // `vite preview` uses server.proxy too.
+    server: {
+      proxy: {
+        '/_tiles': { target: tileCache, changeOrigin: false },
+        // Not under /api: gev answers unknown /api routes itself, before any proxy.
+        '/_board': { target: board, changeOrigin: false, rewrite: (path) => path.replace(/^\/_board/, '/api/board') },
+      },
+    },
   });
 };
