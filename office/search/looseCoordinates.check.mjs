@@ -58,7 +58,7 @@ test('declines text that only looks a little like numbers', () => {
     '1600 Pennsylvania Ave',
     'Route 66 and I-35',
     'Highway 290 and 71',
-    'server 192.168.68.100',
+    'server 203.0.113.7',
     'meeting 16.12.2026',
     'version v1.25 2.5kg',
     'price 12.50 - 13.75',
