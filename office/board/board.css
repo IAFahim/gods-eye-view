@@ -776,7 +776,7 @@
 }
 .office-board .ob-pin-note {
   color: var(--ob-dim);
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1079,4 +1079,189 @@ body.mobile-shell.office-board-sheet:not(.recording-mode):not(.cockpit-mode):not
     .hud-top-left {
     top: 32px !important;
   }
+}
+
+/* ---------- markdown notes (panel rows, preview, gev's card) ---------- */
+.ob-md {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.ob-md > :first-child {
+  margin-top: 0;
+}
+.ob-md > :last-child {
+  margin-bottom: 0;
+}
+.ob-md :is(p, ul, ol, blockquote, pre) {
+  margin: 0 0 0.45em;
+}
+.ob-md :is(h4, h5, h6) {
+  margin: 0.6em 0 0.3em;
+  color: var(--text-primary, #e8eaed);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.95em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ob-md :is(ul, ol) {
+  padding-left: 1.2em;
+}
+.ob-md li + li {
+  margin-top: 0.15em;
+}
+.ob-md li:has(> .md-check) {
+  list-style: none;
+  margin-left: -1.2em;
+}
+.ob-md .md-check.is-done {
+  color: var(--accent, #00d4ff);
+}
+.ob-md strong {
+  color: var(--text-primary, #e8eaed);
+  font-weight: 600;
+}
+.ob-md a {
+  color: var(--accent, #00d4ff);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ob-md code {
+  padding: 0 0.3em;
+  border-radius: 4px;
+  background: rgba(140, 210, 255, 0.1);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.92em;
+}
+.ob-md pre {
+  overflow-x: auto;
+  padding: 0.5em 0.6em;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.ob-md pre code {
+  padding: 0;
+  background: none;
+}
+.ob-md blockquote {
+  padding-left: 0.6em;
+  border-left: 2px solid var(--c, var(--accent, #00d4ff));
+  color: var(--text-secondary, rgba(232, 234, 237, 0.64));
+}
+.ob-md hr {
+  border: 0;
+  border-top: 1px solid rgba(160, 220, 255, 0.14);
+  margin: 0.6em 0;
+}
+.office-board .ob-pin-note.ob-md :is(p, ul, ol, blockquote, pre, h4, h5, h6) {
+  margin: 0;
+  display: inline;
+}
+.office-board .ob-pin-note.ob-md :is(ul, ol) {
+  padding: 0;
+}
+.office-board .ob-pin-note.ob-md li {
+  display: inline;
+}
+.office-board .ob-pin-note.ob-md :is(p, li, h4, h5, h6) + :is(p, li, h4, h5, h6)::before {
+  content: ' · ';
+}
+
+/* The one note box: a title line, then the note. */
+.office-board .ob-editor-text {
+  min-height: 7.5em;
+  resize: vertical;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.office-board .ob-editor-text::first-line {
+  font-weight: 600;
+}
+.office-board .ob-preview {
+  padding: 8px 10px;
+  border-left: 2px solid var(--c);
+  border-radius: 0 8px 8px 0;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--ob-dim);
+  font-size: 12px;
+}
+.office-board .ob-preview-title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ob-text);
+}
+
+/* ---------- the note in gev's own card ---------- */
+#entity-card .ob-card-note {
+  order: 0;
+  margin: 0 0 0.75rem;
+  padding: 0.55rem 0.65rem 0.6rem;
+  border: 1px solid rgba(160, 220, 255, 0.14);
+  border-left: 2px solid var(--c, var(--accent, #00d4ff));
+  border-radius: 0 6px 6px 0;
+  background: rgba(0, 0, 0, 0.18);
+}
+#entity-card .ob-card-note__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.56rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+#entity-card .ob-card-note__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c, var(--accent, #00d4ff));
+  box-shadow: 0 0 6px var(--c, var(--accent, #00d4ff));
+}
+#entity-card .ob-card-note__kicker {
+  color: rgba(199, 214, 222, 0.75);
+}
+#entity-card .ob-card-note__by {
+  margin-left: auto;
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.5);
+  text-overflow: ellipsis;
+  text-transform: none;
+  letter-spacing: 0.02rem;
+  white-space: nowrap;
+}
+#entity-card .ob-card-note__body {
+  margin-bottom: 0.55rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.72rem;
+}
+#entity-card .ob-card-note__empty,
+#entity-card .ob-card-note__gone {
+  margin: 0 0 0.55rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.66rem;
+}
+#entity-card .ob-card-note__gone {
+  margin: 0;
+}
+#entity-card .ob-card-note__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, #00d4ff);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+#entity-card .ob-card-note__actions {
+  display: flex;
+}
+#entity-card .ob-card-note__actions .entity-card__action .ui-icon {
+  font-size: 0.95rem;
+}
+#entity-card .ob-card-note__danger {
+  color: #ff8a7a;
+  border-color: rgba(255, 138, 122, 0.6);
 }

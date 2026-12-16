@@ -9,7 +9,16 @@ import { createBoardApi } from './api.js';
 import { copyText, download, fileName, listCsv, listJson, listText } from './exporting.js';
 import { createMapLayer } from './mapLayer.js';
 import { rendererOf } from '../../src/render/rendererOf.js';
+import { useEntityCardStore } from '../../src/ui/stores/entityCard.js';
+import { placeIdentity } from '../../src/ui/placeCard.js';
+import { ANNOTATION_COLOR_CSS } from '../../src/annotations/annotationPalette.js';
+import { attachCardNote } from './cardNote.js';
+import { joinNote, splitNote } from './markdown.js';
+import { ago } from './time.js';
 
+/** Pin colours: gev's own Draw colours (Optical Ice first, as Draw does). */
+export const PIN_PALETTE = Object.freeze(Object.values(ANNOTATION_COLOR_CSS));
+/** List colours: county fills need more of them, all distinct. */
 export const PALETTE = [
   '#00d4ff',
   '#ff9f43',
@@ -31,6 +40,14 @@ const POLL_MS = 5000;
 // With the live link up, changes arrive as notices; polling is only a net.
 const LIVE_POLL_MS = 30_000;
 const US_LOWER48 = [-125, 24.2, -66.9, 49.5];
+
+/** A draft saved before the note box held title and note as one text. */
+function draftFrom(draft) {
+  if (!draft || typeof draft !== 'object') return null;
+  if (typeof draft.text === 'string') return draft;
+  const { title = '', note = '', ...rest } = draft;
+  return { ...rest, text: joinNote(title, note) };
+}
 
 const read = (key, fallback) => {
   try {
@@ -102,7 +119,7 @@ function findSceneHost(gev) {
  * @param {object} options.gev window.__godsEyeView
  * @param {object} options.shell The panel shell from entry.js.
  */
-export function createBoard({ gev, shell }) {
+export function createBoard({ gev, shell, pinia = null }) {
   const viewer = gev.viewer;
   const requestRender = () => gev.requestRender?.() ?? viewer.scene.requestRender();
 
@@ -122,7 +139,7 @@ export function createBoard({ gev, shell }) {
     picking: true,
     pointerLost: false,
     dropping: false,
-    editor: read(KEYS.draft, null),
+    editor: draftFrom(read(KEYS.draft, null)),
     saving: false,
     activeListId: read(KEYS.active, null),
     hiddenLists: read(KEYS.hidden, []),
@@ -132,6 +149,8 @@ export function createBoard({ gev, shell }) {
   });
   let regions = null;
   const api = createBoardApi({ user: () => state.user });
+  /** gev's own card (Context); a shared pin opens there. */
+  const cardStore = pinia ? useEntityCardStore(pinia) : null;
 
   const lists = computed(() =>
     state.items.filter((i) => i.kind === 'list' && !i.deletedAt),
@@ -250,7 +269,7 @@ export function createBoard({ gev, shell }) {
       if (st) focusState(st.st, { fly: true });
     },
     onPinClick(id) {
-      selectPin(id, { open: true });
+      openCard(id);
     },
     onPointerLost() {
       state.pointerLost = true;
@@ -517,6 +536,22 @@ export function createBoard({ gev, shell }) {
 
   // ---------- pins ----------
 
+  /**
+   * Open gev's own card for a shared pin: the place card for its spot, with
+   * the note under its buttons (cardNote.js). Without gev's card store the
+   * board's list shows it instead.
+   */
+  function openCard(id, { fly = false } = {}) {
+    const pin = pins.value.find((p) => p.id === id);
+    if (!pin) return;
+    state.selectedPin = id;
+    if (!cardStore) return selectPin(id, { open: true, fly });
+    if (fly) layer.flyToPin(pin);
+    cardStore.select(placeIdentity({ name: pin.data.title, lat: pin.lat, lon: pin.lon, from: 'spot' }), {
+      explicit: true,
+    });
+  }
+
   function startPinAt(at) {
     state.dropping = false;
     state.selectedPin = null;
@@ -525,9 +560,8 @@ export function createBoard({ gev, shell }) {
       lon: Number(at.lon.toFixed(6)),
       lat: Number(at.lat.toFixed(6)),
       height: Math.round(Math.max(0, Math.min(8000, at.height || 0))),
-      title: '',
-      note: '',
-      color: state.editor?.color ?? PALETTE[0],
+      text: '',
+      color: state.editor?.color ?? PIN_PALETTE[0],
     };
     shell.setPeek?.(false);
     shell.focusEditor?.();
@@ -555,7 +589,7 @@ export function createBoard({ gev, shell }) {
     for (let i = 0; !lastSynced && i < 40; i++) await new Promise((r) => setTimeout(r, 250));
     const same = pins.value.find((p) => Math.abs(p.lon - lon) < 2e-5 && Math.abs(p.lat - lat) < 2e-5);
     if (same) {
-      selectPin(same.id, { open: !state.mobile });
+      state.selectedPin = same.id;
       toast(`Already shared: “${same.data.title}”`);
       return same;
     }
@@ -567,12 +601,13 @@ export function createBoard({ gev, shell }) {
         () =>
           api.create(
             'pin',
-            { title: name.slice(0, 120), note: '', color: PALETTE[0], height },
+            { title: name.slice(0, 120), note: '', color: PIN_PALETTE[0], height },
             { lon, lat },
           ),
         { done: 'Pin saved for everyone' },
       );
-      selectPin(result.item.id, { open: !state.mobile });
+      state.selectedPin = result.item.id;
+      shell.showPins?.();
       return result.item;
     } catch {
       return null; // save() already says why on the board.
@@ -587,6 +622,7 @@ export function createBoard({ gev, shell }) {
     activeList,
     memberIndex,
     PALETTE,
+    PIN_PALETTE,
     get regions() {
       return regions;
     },
@@ -703,15 +739,16 @@ export function createBoard({ gev, shell }) {
       const pin = pins.value.find((p) => p.id === id);
       if (!pin) return;
       state.dropping = false;
+      state.tab = 'pins';
       state.editor = {
         id: pin.id,
         lon: pin.lon,
         lat: pin.lat,
         height: pin.data.height ?? 0,
-        title: pin.data.title,
-        note: pin.data.note,
+        text: joinNote(pin.data.title, pin.data.note),
         color: pin.data.color,
       };
+      shell.open();
       state.selectedPin = pin.id;
       shell.focusEditor?.();
     },
@@ -721,12 +758,13 @@ export function createBoard({ gev, shell }) {
     async savePin() {
       const draft = state.editor;
       if (!draft || state.saving) return;
-      if (!draft.title.trim()) {
-        state.error = 'Give the pin a title.';
+      const { title, note } = splitNote(draft.text);
+      if (!title) {
+        state.error = 'Write a title on the first line.';
         return;
       }
       state.saving = true;
-      const data = { title: draft.title, note: draft.note, color: draft.color, height: draft.height };
+      const data = { title, note, color: draft.color, height: draft.height };
       try {
         const result = await save(
           () =>
@@ -737,6 +775,8 @@ export function createBoard({ gev, shell }) {
         );
         state.editor = null;
         state.selectedPin = result.item.id;
+        shell.showPins?.();
+        openCard(result.item.id);
       } catch {
         // The draft stays open (and in this browser) so nothing typed is lost.
       } finally {
@@ -744,6 +784,7 @@ export function createBoard({ gev, shell }) {
       }
     },
     selectPin,
+    openCard,
     /**
      * gev's own pin button (Context, a place's card) keeps its pins in one
      * tab only; entry.js sends views and places here so everyone sees them.
@@ -818,12 +859,25 @@ export function createBoard({ gev, shell }) {
       clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
+      cardNote?.destroy();
       layer.destroy();
       offCameraMove();
       tip.remove();
       app.unmount();
     },
   };
+
+  const cardNote = cardStore
+    ? attachCardNote({
+        cardStore,
+        pins,
+        now: () => state.now,
+        ago,
+        edit: (id) => board.editPin(id),
+        remove: (pin) => board.deleteItem(pin),
+        restore: (pin) => board.restoreItem(pin),
+      })
+    : null;
 
   const app = createApp(BoardPanel, { board });
   app.mount(shell.mount);

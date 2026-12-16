@@ -11,6 +11,7 @@ import './board.css';
 import { watch } from 'vue';
 import { usePanelChromeStore } from '../../src/ui/stores/panelChrome.js';
 import { usePinnedStore } from '../../src/ui/stores/pinned.js';
+import { registerPinsLayer } from './pinsLayer.js';
 
 // Stories is off in the office (vite.office.config.js); its SAVE TO STORIES
 // button in AUTHORING would lead nowhere, so board.css hides it.
@@ -20,6 +21,10 @@ if (typeof __OFFICE_STORIES__ !== 'undefined' && !__OFFICE_STORIES__)
 const PANEL_ID = 'office-board';
 const RAIL_ICON = 'location_on';
 const SETTLE_MS = 4000;
+/** Whether the shared pins show (main.js reads the same key). */
+const PINS_KEY = 'office-board:pins-visible';
+const LAYER_TRIES = 15;
+const LAYER_RETRY_MS = 2000;
 /** gev pins that are a spot on the map (not a camera, a station or a flight). */
 const SHARED_PIN_KINDS = new Set(['view', 'place']);
 
@@ -108,9 +113,10 @@ async function boot() {
   const loadBoard = () =>
     (loading ??= import('./main.js')
       .then(({ createBoard }) => {
-        board = createBoard({ gev, shell: api });
+        board = createBoard({ gev, shell: api, pinia });
         board.setMobile(isMobile());
         board.setOpen(isOpen());
+        watch(() => board.pins.value.length, () => pinsLayer?.invalidate(), { immediate: true });
         return board;
       })
       .catch((error) => {
@@ -169,6 +175,11 @@ async function boot() {
 
   const api = {
     mount: shell.mount,
+    /** A pin was just saved: make sure the shared pins are on. */
+    showPins() {
+      if (pinsLayer) pinsLayer.setEnabled(true);
+      else board?.setPinsVisible(true);
+    },
     setPeek(on) {
       if (isMobile()) setPeek(on);
     },
@@ -246,6 +257,33 @@ async function boot() {
   const rail = document.querySelector('.gev-panel-rail--left');
   if (rail) new MutationObserver(fixIcon).observe(rail, { childList: true, subtree: true, characterData: true });
   fixIcon();
+
+  // "Office pins" in LAYERS switches the shared pins on and off. gev takes
+  // runtime layers only once its own are sealed, so it is asked a few times.
+  let pinsLayer = null;
+  const pinsOn = () => {
+    try {
+      return JSON.parse(localStorage.getItem(PINS_KEY) ?? 'true') !== false;
+    } catch {
+      return true;
+    }
+  };
+  const joinLayers = (tries = 0) => {
+    pinsLayer = registerPinsLayer(gev.dataManager, {
+      startOn: pinsOn(),
+      count: () => board?.pins.value.length ?? 0,
+      setOn(on) {
+        try {
+          localStorage.setItem(PINS_KEY, JSON.stringify(on));
+        } catch {
+          // Private mode: the switch still works for this visit.
+        }
+        board?.setPinsVisible(on);
+      },
+    });
+    if (!pinsLayer && tries < LAYER_TRIES) setTimeout(() => joinLayers(tries + 1), LAYER_RETRY_MS);
+  };
+  joinLayers();
 
   // gev's own pin button keeps a view or a place in this tab only, and it
   // is gone on reload. Here it also saves a shared pin, so everyone in the

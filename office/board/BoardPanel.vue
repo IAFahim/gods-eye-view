@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
+import { renderMarkdown, splitNote } from './markdown.js';
+import { ago as agoText } from './time.js';
 
 const props = defineProps({ board: { type: Object, required: true } });
 const b = props.board;
@@ -163,21 +165,25 @@ const shownPins = computed(() => {
   );
 });
 const confirming = ref(null);
+const NOTE_HINT = 'Title on the first line\nThen the note. Markdown works:\n**bold**, *italic*, - lists, [link](https://…)';
+const draft = computed(() => splitNote(s.editor?.text ?? ''));
+const draftHtml = computed(() => renderMarkdown(draft.value.note));
+// Rows show the start of a note; the card shows all of it.
+const noteCache = new Map();
+function noteHtml(note) {
+  let html = noteCache.get(note);
+  if (html == null) {
+    if (noteCache.size > 200) noteCache.clear();
+    html = renderMarkdown(note);
+    noteCache.set(note, html);
+  }
+  return html;
+}
 const deletedHere = computed(() =>
   b.deleted.value.filter((i) => i.kind === (s.tab === 'lists' ? 'list' : 'pin')),
 );
 
-function ago(ms) {
-  const sec = Math.max(0, (s.now - ms) / 1000);
-  if (sec < 60) return 'just now';
-  const min = sec / 60;
-  if (min < 60) return `${Math.floor(min)} min ago`;
-  const h = min / 60;
-  if (h < 24) return `${Math.floor(h)} h ago`;
-  const d = h / 24;
-  if (d < 7) return `${Math.floor(d)} d ago`;
-  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-}
+const ago = (ms) => agoText(ms, s.now);
 const fullTime = (ms) => new Date(ms).toLocaleString();
 
 function editorKey(e) {
@@ -460,10 +466,6 @@ const syncText = computed(
           <svg viewBox="0 0 24 24"><path :d="ICON.pin" /></svg>
           {{ s.dropping ? 'Click the map to place it · Esc cancels' : 'Drop a pin' }}
         </button>
-        <label class="ob-toggle">
-          <input type="checkbox" :checked="s.pinsVisible" @change="b.setPinsVisible($event.target.checked)" />
-          <span>On map</span>
-        </label>
       </div>
       <p v-if="s.pointerLost" class="ob-note ob-note--warn">Another tool took the map clicks. Press “Drop a pin” again.</p>
 
@@ -472,36 +474,35 @@ const syncText = computed(
           <strong>{{ s.editor.id ? 'Edit note' : 'New pin' }}</strong>
           <span class="ob-muted ob-mono">{{ s.editor.lat.toFixed(4) }}, {{ s.editor.lon.toFixed(4) }}</span>
         </div>
-        <input
-          v-model="s.editor.title"
-          class="panel-surface-control ob-editor-title"
-          maxlength="120"
-          placeholder="Title, e.g. Client site visit"
-          aria-label="Pin title"
-          required
-        />
         <textarea
-          v-model="s.editor.note"
-          class="panel-surface-control"
-          rows="5"
-          maxlength="8000"
-          placeholder="Note for everyone…"
-          aria-label="Note"
+          v-model="s.editor.text"
+          class="panel-surface-control ob-editor-title ob-editor-text"
+          rows="6"
+          maxlength="8200"
+          :placeholder="NOTE_HINT"
+          aria-label="Note: the first line is the title, markdown works"
+          spellcheck="true"
         ></textarea>
-        <div class="ob-swatches">
+        <div v-if="draft.title" class="ob-preview" aria-label="Preview">
+          <strong class="ob-preview-title">{{ draft.title }}</strong>
+          <div v-if="draft.note" class="ob-md" v-html="draftHtml"></div>
+        </div>
+        <div class="ob-swatches" role="radiogroup" aria-label="Pin colour">
           <button
-            v-for="c in b.PALETTE"
+            v-for="c in b.PIN_PALETTE"
             :key="c"
             type="button"
+            role="radio"
             class="ob-swatch"
             :class="{ 'is-on': c === s.editor.color }"
+            :aria-checked="c === s.editor.color"
             :style="{ '--c': c }"
             :aria-label="`Colour ${c}`"
             @click="s.editor.color = c"
           ></button>
         </div>
         <div class="ob-row">
-          <button type="submit" class="ob-btn ob-btn--primary" :disabled="s.saving || !s.editor.title.trim()">
+          <button type="submit" class="ob-btn ob-btn--primary" :disabled="s.saving || !draft.title">
             <svg viewBox="0 0 24 24"><path :d="ICON.check" /></svg> {{ s.saving ? 'Saving…' : 'Save for everyone' }}
           </button>
           <button type="button" class="ob-btn" @click="b.cancelEdit()">Cancel</button>
@@ -526,11 +527,11 @@ const syncText = computed(
           :data-pin="pin.id"
           :style="{ '--c': pin.data.color }"
         >
-          <button type="button" class="ob-pin-main" :aria-expanded="s.selectedPin === pin.id" @click="b.selectPin(s.selectedPin === pin.id ? null : pin.id)">
+          <button type="button" class="ob-pin-main" :title="`Open ${pin.data.title}`" @click="b.openCard(pin.id, { fly: true })">
             <span class="ob-pin-dot" aria-hidden="true"></span>
             <span class="ob-pin-text">
               <strong>{{ pin.data.title }}</strong>
-              <span v-if="pin.data.note" class="ob-pin-note">{{ pin.data.note }}</span>
+              <span v-if="pin.data.note" class="ob-pin-note ob-md" v-html="noteHtml(pin.data.note)"></span>
               <span class="ob-pin-by" :title="fullTime(pin.updatedAt)">
                 {{ pin.updatedBy }} · {{ ago(pin.updatedAt) }}<template v-if="pin.updatedBy !== pin.createdBy"> · started by {{ pin.createdBy }}</template>
               </span>
