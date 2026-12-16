@@ -684,18 +684,6 @@
     box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.25), 0 0 22px rgba(0, 212, 255, 0.45);
   }
 }
-.office-board .ob-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--ob-dim);
-  font-size: 11px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.office-board .ob-toggle input {
-  accent-color: var(--ob-accent);
-}
 .office-board .ob-editor {
   display: flex;
   flex-direction: column;

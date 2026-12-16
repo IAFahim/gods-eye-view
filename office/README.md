@@ -41,11 +41,24 @@ This folder is an add-on. It changes no upstream file, so merging upstream
     them. Search by name or FIPS, paste a list ("Travis County, TX", one per
     line), and copy it or save it as CSV or JSON. Each list has its own
     colour on the map.
-  - **Pins & notes.** Drop a pin, give it a title, a note and a colour.
-    gev's own pin button (📌 on "This view" in Context, or on a place's
-    card) also saves a shared pin there, standing on the ground, so it no
-    longer stays in one tab. Pinning the same spot again does not add a
-    second one, and unpinning in gev leaves the shared pin.
+  - **Pins & notes, in gev's own UI.** Drop a pin and write in one box:
+    the first line is the title, the rest is the note in markdown (bold,
+    italic, lists, checkboxes, code, links), with a live preview. Pin
+    colours are gev's Draw colours. Clicking a shared pin (on the globe or
+    in the list) opens gev's own place card for it (map, weather, daylight,
+    Fly to, Pin, Ask GEV), and any place card standing on a shared pin shows
+    its note under the buttons with who wrote it, Edit note and Delete (with
+    Undo) (`board/cardNote.js`). Notes render through `board/markdown.js`,
+    which escapes everything first and keeps only http, https and mailto
+    links (`node office/board/markdown.check.mjs`).
+  - **Office pins in LAYERS** (`board/pinsLayer.js`): a runtime layer
+    under Library, as Data Library entries join, with its count; switching
+    it off hides the shared pins (remembered per browser), and gev's turn-off-
+    all-layers includes it.
+  - **gev's 📌** (on "This view" in Context, or on a place's card) also
+    saves a shared pin at the ground height there, so it no longer stays in
+    one tab. The same spot again does not add a second one, and unpinning
+    in gev leaves the shared pin.
   - **Shared.** Lists and pins are shared with everyone and survive restarts.
     Deleting can be undone. They live in a separate small service, which
     the app server forwards `/_board` to (`GEV_BOARD_URL`, default
