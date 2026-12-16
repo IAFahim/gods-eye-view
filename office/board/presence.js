@@ -693,14 +693,29 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
   let lastPick = 0;
   let lastKey = '';
 
+  // Close up, the pointer lands on buildings and terrain (a depth pick). That
+  // read stalls the GPU, so while the camera moves it lands instead on a
+  // smooth Earth at the last ground height found (plain math), and one exact
+  // pick follows when the camera stops.
+  let cameraMoving = false;
+  let groundHeight = 0;
+  let groundShell = Cesium.Ellipsoid.WGS84;
+
   function groundAt({ x, y }) {
-    let position = null;
-    if (host && camera.positionCartographic.height < PICK_DEPTH_BELOW_M)
-      position = pickGroundPosition(host, { x, y });
-    if (!position) position = camera.pickEllipsoid(new Cesium.Cartesian2(x, y), Cesium.Ellipsoid.WGS84);
+    const close = host && camera.positionCartographic.height < PICK_DEPTH_BELOW_M;
+    let position = close && !cameraMoving ? pickGroundPosition(host, { x, y }) : null;
+    if (!position) {
+      const shell = close ? groundShell : Cesium.Ellipsoid.WGS84;
+      position = camera.pickEllipsoid(new Cesium.Cartesian2(x, y), shell);
+    }
     if (!position) return null;
     const c = Cesium.Cartographic.fromCartesian(new Cesium.Cartesian3(position.x, position.y, position.z));
     if (!c) return null;
+    if (close && !cameraMoving && Math.abs(c.height - groundHeight) > 1) {
+      groundHeight = c.height;
+      const r = Cesium.Ellipsoid.WGS84.radii;
+      groundShell = new Cesium.Ellipsoid(r.x + groundHeight, r.y + groundHeight, r.z + groundHeight);
+    }
     return [deg(c.longitude), deg(c.latitude), Math.round(c.height)];
   }
 
@@ -756,7 +771,14 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
     if (link.send({ t: 'v', v: [deg(c.longitude), deg(c.latitude), Math.round(c.height), camera.heading, camera.pitch] }))
       lastView = now;
   }
-  const offMoveEnd = camera.moveEnd.addEventListener(() => sendView(true));
+  const offMoveStart = camera.moveStart.addEventListener(() => {
+    cameraMoving = true;
+  });
+  const offMoveEnd = camera.moveEnd.addEventListener(() => {
+    cameraMoving = false;
+    sendView(true);
+    if (lastXY) pickNow();
+  });
   const offChanged = camera.changed.addEventListener(() => sendView());
 
   const onVisibility = () => {
@@ -786,6 +808,7 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
       clearTimeout(pickTimer);
       offPostRender();
       offPickOnRender();
+      offMoveStart();
       offMoveEnd();
       offChanged();
       bodyWatch.disconnect();
