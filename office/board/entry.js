@@ -33,6 +33,17 @@ const ICON_MAP =
 const ICON_CLOSE =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5.3 12 10.9l5.6-5.6 1.1 1.1-5.6 5.6 5.6 5.6-1.1 1.1-5.6-5.6-5.6 5.6-1.1-1.1 5.6-5.6-5.6-5.6Z"/></svg>';
 
+// The Pinia that gev's panel rail publishes to. Not simply the active one:
+// in a built app another Pinia can be active when this runs, and its copy of
+// the store never changes.
+function railPinia() {
+  for (const el of document.querySelectorAll('[data-v-app]')) {
+    const pinia = el.__vue_app__?.config?.globalProperties?.$pinia;
+    if (pinia?._s?.has?.('gev-panel-chrome')) return pinia;
+  }
+  return null;
+}
+
 function buildShell() {
   const panel = document.createElement('div');
   panel.id = PANEL_ID;
@@ -79,7 +90,8 @@ async function boot() {
   const stack = document.getElementById('left-panel-stack');
   const shell = buildShell();
   const { panel, launcher } = shell;
-  const chrome = usePanelChromeStore();
+  const pinia = await waitFor(railPinia, 30_000);
+  const chrome = usePanelChromeStore(pinia ?? undefined);
   const isMobile = () => document.body.classList.contains('mobile-shell');
   const railItem = () => document.querySelector(`[data-rail-item="${PANEL_ID}"]`);
 
@@ -204,8 +216,9 @@ async function boot() {
       present(false);
       document.body.append(panel);
     } else if (!mobile && panel.parentElement !== stack) {
-      present(false);
       stack.append(panel);
+      // Back on a desktop the rail decides again.
+      present(chrome.panels[PANEL_ID]?.collapsed === false);
     }
     board?.setMobile(mobile);
   }
