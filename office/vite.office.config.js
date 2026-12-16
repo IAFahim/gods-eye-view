@@ -159,30 +159,43 @@ function officeBoard() {
 }
 
 /**
- * Change one spot in an upstream file as it is built, leaving the file itself
- * alone. If upstream moves that spot the change cannot apply, so the server
- * log says so at start-up instead of the feature silently going back.
+ * Change spots in upstream files as they are built, leaving the files
+ * themselves alone. `edits` maps a file to [from, to, times = 1] entries; `to`
+ * is the new text, or a function given the whole file. Each `from` must
+ * appear exactly `times` times, or none of this change applies (half of a
+ * change is worse than none) and the server log says so at start-up.
  */
-function patchUpstream({ name, file, from, to, on, what }) {
-  if (on) {
-    let found = 0;
-    try {
-      found = count(readFileSync(new URL(file, ROOT), 'utf8'), from);
-    } catch {
-      found = 0;
+function patchUpstream({ name, edits, on, what }) {
+  let apply = on;
+  if (on)
+    for (const [file, list] of Object.entries(edits)) {
+      let text = '';
+      try {
+        text = readFileSync(new URL(file, ROOT), 'utf8');
+      } catch {
+        text = '';
+      }
+      for (const [from, , times = 1] of list) {
+        const found = count(text, from);
+        if (found === times) continue;
+        apply = false;
+        console.warn(
+          `[office] WARNING ${file}: ${what} moved (found ${found}, expected ${times}). ` +
+            'The office change is not applied; update office/vite.office.config.js.',
+        );
+      }
     }
-    if (found !== 1)
-      console.warn(
-        `[office] WARNING ${file}: ${what} moved (found ${found}). ` +
-          'The office change is not applied; update office/vite.office.config.js.',
-      );
-  }
   return {
     name,
     enforce: 'pre',
     transform(code, id) {
-      if (!on || !id.split('?')[0].endsWith('/' + file)) return null;
-      const out = typeof to === 'function' ? to(code) : code.replace(from, to);
+      if (!apply) return null;
+      const path = id.split('?')[0];
+      const file = Object.keys(edits).find((f) => path.endsWith('/' + f));
+      if (!file) return null;
+      let out = code;
+      for (const [from, to] of edits[file])
+        out = typeof to === 'function' ? to(out) : out.split(from).join(to);
       return out === code ? null : { code: out, map: null };
     },
   };
@@ -195,9 +208,14 @@ function patchUpstream({ name, file, from, to, on, what }) {
 const officeStoriesOff = () =>
   patchUpstream({
     name: 'gev-office-stories-off',
-    file: 'src/app/tools.js',
-    from: 'available: !isEmbeddedInline(),',
-    to: 'available: false, // office: Stories off (GEV_OFFICE_STORIES=1 turns it on)',
+    edits: {
+      'src/app/tools.js': [
+        [
+          'available: !isEmbeddedInline(),',
+          'available: false, // office: Stories off (GEV_OFFICE_STORIES=1 turns it on)',
+        ],
+      ],
+    },
     on: process.env.GEV_OFFICE_STORIES !== '1',
     what: 'the Stories switch',
   });
@@ -211,12 +229,13 @@ const COORDS_EXPORT = 'export function parseCoordinateQuery(query) {';
 const officeLooseCoordinates = () =>
   patchUpstream({
     name: 'gev-office-loose-coordinates',
-    file: 'src/search/coordinateParser.js',
-    from: COORDS_EXPORT,
-    to: (code) =>
-      code.includes(COORDS_EXPORT)
-        ? code.replace(COORDS_EXPORT, 'function strictParseCoordinateQuery(query) {') +
-          `
+    edits: {
+      'src/search/coordinateParser.js': [
+        [
+          COORDS_EXPORT,
+          (code) =>
+            code.replace(COORDS_EXPORT, 'function strictParseCoordinateQuery(query) {') +
+            `
 import { looseCoordinates as officeLooseCoordinates } from '../../office/search/looseCoordinates.js';
 /** Office: the strict reading first, then coordinates found inside pasted text. */
 export function parseCoordinateQuery(query) {
@@ -225,10 +244,47 @@ export function parseCoordinateQuery(query) {
   const point = officeLooseCoordinates(query);
   return point && { ...point, label: formatCoordinateLabel(point.lat, point.lon) };
 }
-`
-        : code,
+`,
+        ],
+      ],
+    },
     on: process.env.GEV_OFFICE_LOOSE_COORDS !== '0',
     what: 'the coordinate parser',
+  });
+
+// Phones: gev's Auto quality draws a touch-only device (no mouse) at 1.5x its
+// screen with edge smoothing, and the camera checks for collisions with the 3D
+// buildings by reading their shapes back from the graphics chip every frame.
+// On a Snapdragon 680 that is 8-16 frames a second while moving. The office
+// adds a "phone" level that Auto picks on touch-only devices (screen
+// resolution, no edge smoothing) and turns building collision off there:
+// 36 frames a second on the same phone. Someone can still pick Balanced or
+// High in the Display panel. GEV_OFFICE_PHONE_FAST=0 leaves gev as it is.
+const NOT_TOUCH_ONLY =
+  "!(globalThis.matchMedia?.('(pointer: coarse)').matches && " +
+  "!globalThis.matchMedia?.('(any-pointer: fine)').matches)";
+const officePhoneSpeed = () =>
+  patchUpstream({
+    name: 'gev-office-phone-speed',
+    edits: {
+      'src/viewQuality.js': [
+        [
+          '  balanced: { dprCap: 1.5,',
+          '  phone: { dprCap: 1, msaa: 0, tiles3dDetail: 0.55, terrainDetail: 0.6 }, // office\n' +
+            '  balanced: { dprCap: 1.5,',
+        ],
+        ["      : 'balanced';", "      : browser?.touchOnly ? 'phone' : 'balanced';"],
+      ],
+      'src/ui/views/panels/DisplayPanel.vue': [
+        ["    : t('Balanced'),", "    : quality.value?.resolved === 'phone' ? t('Phone') : t('Balanced'),"],
+      ],
+      'src/render/cesium/google3d.js': [['enableCollision: true,', `enableCollision: ${NOT_TOUCH_ONLY},`, 3]],
+      'src/annotations/index.js': [
+        ['if (tileset) tileset.enableCollision = true;', `if (tileset) tileset.enableCollision = ${NOT_TOUCH_ONLY};`],
+      ],
+    },
+    on: process.env.GEV_OFFICE_PHONE_FAST !== '0',
+    what: 'the phone speed settings',
   });
 
 export default async (env) => {
@@ -242,6 +298,7 @@ export default async (env) => {
       sameOriginMapUrls(),
       officeStoriesOff(),
       officeLooseCoordinates(),
+      officePhoneSpeed(),
       officeHttps(),
       officeQuietStart(),
       officeBoard(),

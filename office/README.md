@@ -73,6 +73,13 @@ This folder is an add-on. It changes no upstream file, so merging upstream
   top-left corner are gone (`board/board.css`); the readout under them moves
   up into their place and the left panels follow. On a phone the live-pointer
   faces take the logo's corner when they fit beside the globe buttons.
+- **Fast on phones.** On a touch-only device gev's Auto quality picks an
+  office "phone" level (screen resolution, no edge smoothing) and the camera
+  stops checking for collisions with 3D buildings, which read their shapes
+  back from the graphics chip every frame. Measured on a Snapdragon 680
+  phone while the camera turns over a city: 16 frames a second before, 36
+  after. The Display panel can still pick Balanced or High.
+  `GEV_OFFICE_PHONE_FAST=0` leaves gev as it is.
 - **Stories off.** gev's Stories (guided tours) is switched off with gev's
   own "not offered here" setting: no Stories button, no SAVE TO STORIES in
   AUTHORING, and Stories links open the plain globe. `GEV_OFFICE_STORIES=1`
