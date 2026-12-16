@@ -158,39 +158,78 @@ function officeBoard() {
   };
 }
 
-// Stories (guided tours on the globe) is off in the office until the team
-// wants it: gev's own "not offered here" mode, the one an inline embed uses.
-// The Stories button is gone, Stories links and the voice command do nothing.
-// GEV_OFFICE_STORIES=1 brings it back.
-const STORIES_FILE = 'src/app/tools.js';
-const STORIES_ON = 'available: !isEmbeddedInline(),';
-const STORIES_OFF = 'available: false, // office: Stories off (GEV_OFFICE_STORIES=1 turns it on)';
-
-function officeStoriesOff() {
-  const off = process.env.GEV_OFFICE_STORIES !== '1';
-  if (off) {
+/**
+ * Change one spot in an upstream file as it is built, leaving the file itself
+ * alone. If upstream moves that spot the change cannot apply, so the server
+ * log says so at start-up instead of the feature silently going back.
+ */
+function patchUpstream({ name, file, from, to, on, what }) {
+  if (on) {
     let found = 0;
     try {
-      found = count(readFileSync(new URL(STORIES_FILE, ROOT), 'utf8'), STORIES_ON);
+      found = count(readFileSync(new URL(file, ROOT), 'utf8'), from);
     } catch {
       found = 0;
     }
     if (found !== 1)
       console.warn(
-        `[office] WARNING ${STORIES_FILE}: the Stories switch moved (found ${found}). ` +
-          'Stories stays on; update office/vite.office.config.js.',
+        `[office] WARNING ${file}: ${what} moved (found ${found}). ` +
+          'The office change is not applied; update office/vite.office.config.js.',
       );
   }
   return {
-    name: 'gev-office-stories-off',
+    name,
     enforce: 'pre',
     transform(code, id) {
-      if (!off || !id.split('?')[0].endsWith('/' + STORIES_FILE)) return null;
-      const out = code.replace(STORIES_ON, STORIES_OFF);
+      if (!on || !id.split('?')[0].endsWith('/' + file)) return null;
+      const out = typeof to === 'function' ? to(code) : code.replace(from, to);
       return out === code ? null : { code: out, map: null };
     },
   };
 }
+
+// Stories (guided tours on the globe) is off in the office until the team
+// wants it: gev's own "not offered here" mode, the one an inline embed uses.
+// The Stories button is gone, Stories links and the voice command do nothing.
+// GEV_OFFICE_STORIES=1 brings it back.
+const officeStoriesOff = () =>
+  patchUpstream({
+    name: 'gev-office-stories-off',
+    file: 'src/app/tools.js',
+    from: 'available: !isEmbeddedInline(),',
+    to: 'available: false, // office: Stories off (GEV_OFFICE_STORIES=1 turns it on)',
+    on: process.env.GEV_OFFICE_STORIES !== '1',
+    what: 'the Stories switch',
+  });
+
+// Search finds coordinates inside pasted text ("Store 12 - 30.2672, -97.7431",
+// map links, degrees and minutes; office/search/looseCoordinates.js). gev's
+// strict parser still answers first; the office reader runs only when it says
+// no. Every place that reads typed coordinates uses this one function.
+// GEV_OFFICE_LOOSE_COORDS=0 keeps search strict.
+const COORDS_EXPORT = 'export function parseCoordinateQuery(query) {';
+const officeLooseCoordinates = () =>
+  patchUpstream({
+    name: 'gev-office-loose-coordinates',
+    file: 'src/search/coordinateParser.js',
+    from: COORDS_EXPORT,
+    to: (code) =>
+      code.includes(COORDS_EXPORT)
+        ? code.replace(COORDS_EXPORT, 'function strictParseCoordinateQuery(query) {') +
+          `
+import { looseCoordinates as officeLooseCoordinates } from '../../office/search/looseCoordinates.js';
+/** Office: the strict reading first, then coordinates found inside pasted text. */
+export function parseCoordinateQuery(query) {
+  const strict = strictParseCoordinateQuery(query);
+  if (strict) return strict;
+  const point = officeLooseCoordinates(query);
+  return point && { ...point, label: formatCoordinateLabel(point.lat, point.lon) };
+}
+`
+        : code,
+    on: process.env.GEV_OFFICE_LOOSE_COORDS !== '0',
+    what: 'the coordinate parser',
+  });
 
 export default async (env) => {
   refuseVulnerableVite();
@@ -199,7 +238,14 @@ export default async (env) => {
   const tileCache = process.env.GEV_TILE_CACHE_URL || 'http://127.0.0.1:4180';
   const board = process.env.GEV_BOARD_URL || 'http://127.0.0.1:4190';
   return mergeConfig(base, {
-    plugins: [sameOriginMapUrls(), officeStoriesOff(), officeHttps(), officeQuietStart(), officeBoard()],
+    plugins: [
+      sameOriginMapUrls(),
+      officeStoriesOff(),
+      officeLooseCoordinates(),
+      officeHttps(),
+      officeQuietStart(),
+      officeBoard(),
+    ],
     // `vite preview` uses server.proxy too.
     server: {
       proxy: {
