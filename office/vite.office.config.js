@@ -257,12 +257,14 @@ export function parseCoordinateQuery(query) {
 // buildings by reading their shapes back from the graphics chip every frame.
 // On a Snapdragon 680 that is 8-16 frames a second while moving. The office
 // adds a "phone" level that Auto picks on touch-only devices (screen
-// resolution, no edge smoothing) and turns building collision off there:
-// 36 frames a second on the same phone. Someone can still pick Balanced or
+// resolution, no edge smoothing), turns building collision off there, and
+// draws the glow around the Earth only below 100 km: 36-53 frames a second
+// over a city and 63 over the whole globe on the same phone. Someone can still pick Balanced or
 // High in the Display panel. GEV_OFFICE_PHONE_FAST=0 leaves gev as it is.
 const NOT_TOUCH_ONLY =
   "!(globalThis.matchMedia?.('(pointer: coarse)').matches && " +
   "!globalThis.matchMedia?.('(any-pointer: fine)').matches)";
+const SKY_LINE = '    viewer.scene.skyAtmosphere.brightnessShift = -0.08;';
 const officePhoneSpeed = () =>
   patchUpstream({
     name: 'gev-office-phone-speed',
@@ -281,6 +283,15 @@ const officePhoneSpeed = () =>
       'src/render/cesium/google3d.js': [['enableCollision: true,', `enableCollision: ${NOT_TOUCH_ONLY},`, 3]],
       'src/annotations/index.js': [
         ['if (tileset) tileset.enableCollision = true;', `if (tileset) tileset.enableCollision = ${NOT_TOUCH_ONLY};`],
+      ],
+      // The glow around the Earth only below 100 km (office/perf/phoneSky.js).
+      'src/render/cesium/applicationViewer.js': [
+        [
+          SKY_LINE,
+          (code) =>
+            code.replace(SKY_LINE, `${SKY_LINE}\n    officePhoneSky(viewer.scene);`) +
+            "\nimport { phoneSky as officePhoneSky } from '../../../office/perf/phoneSky.js';\n",
+        ],
       ],
     },
     on: process.env.GEV_OFFICE_PHONE_FAST !== '0',

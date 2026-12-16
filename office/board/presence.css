@@ -498,3 +498,32 @@ body.recording-mode .ol-layer {
     animation: none;
   }
 }
+
+/* A phone's pointer is where a finger last touched the map: a dot, not an
+   arrow. */
+.ol-cursor.is-touch .ol-arrow {
+  display: none;
+}
+.ol-cursor.is-touch::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--c, #00d4ff);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.55),
+    0 0 0 5px color-mix(in srgb, var(--c, #00d4ff) 28%, transparent);
+  transition: opacity 0.4s ease;
+}
+.ol-cursor.is-touch.is-still::after {
+  opacity: 0.85;
+}
+.ol-cursor.is-touch .ol-name {
+  top: 11px;
+  left: 11px;
+}

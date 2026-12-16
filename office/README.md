@@ -56,7 +56,7 @@ This folder is an add-on. It changes no upstream file, so merging upstream
   chip on the edge pointing its way (click it to go there). Faces in the top
   bar show who is here; click one to see what that person sees. Click your
   own face to set your name and colour, stop sharing your pointer or hide
-  everyone else's. A phone shows other people but shares no pointer. The
+  everyone else's. On a phone a finger on the map is the pointer: it follows the finger and stays where it lifted (others see it as a dot). The
   same connection says when a pin or list changed, so everyone sees edits
   within a moment. Pointers are never stored. They travel over a WebSocket
   the app server forwards at `/_live` to the board service.
@@ -76,9 +76,11 @@ This folder is an add-on. It changes no upstream file, so merging upstream
 - **Fast on phones.** On a touch-only device gev's Auto quality picks an
   office "phone" level (screen resolution, no edge smoothing) and the camera
   stops checking for collisions with 3D buildings, which read their shapes
-  back from the graphics chip every frame. Measured on a Snapdragon 680
-  phone while the camera turns over a city: 16 frames a second before, 36
-  after. The Display panel can still pick Balanced or High.
+  back from the graphics chip every frame, and the glow around the Earth is
+  drawn only below 100 km (`perf/phoneSky.js`). Measured on a Snapdragon 680
+  phone while the camera moves: over a city 16 frames a second before, 53
+  after; over the whole globe 10 before, 63 after. The Display panel can
+  still pick Balanced or High.
   `GEV_OFFICE_PHONE_FAST=0` leaves gev as it is.
 - **Stories off.** gev's Stories (guided tours) is switched off with gev's
   own "not offered here" setting: no Stories button, no SAVE TO STORIES in

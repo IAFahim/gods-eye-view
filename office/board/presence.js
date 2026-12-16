@@ -236,6 +236,7 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
       dress(peer);
     }
     if (change.away !== undefined) peer.away = change.away;
+    if (change.touch !== undefined) peer.cursor.classList.toggle('is-touch', Boolean(change.touch));
     if (change.v !== undefined) peer.v = change.v;
     if (change.p !== undefined) setPoint(peer, change.p, snap);
     kick();
@@ -556,7 +557,7 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
     const line = el('span');
     line.textContent = state;
     const act = el('em');
-    act.textContent = 'Click to see what they see';
+    act.textContent = touchOnly ? 'Tap to see what they see' : 'Click to see what they see';
     hint.append(name, line, act);
     hint.style.setProperty('--c', peer.color);
     hint.hidden = false;
@@ -738,7 +739,7 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
     clearTimeout(pickTimer);
     pickTimer = 0;
     lastPick = performance.now();
-    if (!settings.share || touchOnly) return;
+    if (!settings.share) return;
     sendPoint(lastXY ? groundAt(lastXY) : null);
   }
   function schedulePick() {
@@ -746,18 +747,42 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
     pickTimer = setTimeout(pickNow, Math.max(0, lastPick + PICK_MS - performance.now()));
   }
 
-  const onMove = (e) => {
-    if (e.pointerType === 'touch') return;
+  // A mouse or pen pointer is wherever it hovers. A finger is a phone's
+  // pointer: it follows the finger while it touches the map (a drag keeps the
+  // same ground spot under it) and stays where the finger lifted, resting like
+  // a still mouse pointer, until the next touch.
+  let fingerId = null;
+  const place = (e) => {
     const box = canvas.getBoundingClientRect();
     lastXY = { x: e.clientX - box.left, y: e.clientY - box.top };
     schedulePick();
   };
-  const onLeave = () => {
+  const onDown = (e) => {
+    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    fingerId = e.pointerId;
+    place(e);
+  };
+  const onMove = (e) => {
+    if (e.pointerType === 'touch' ? e.pointerId === fingerId : true) place(e);
+  };
+  const onUp = (e) => {
+    if (e.pointerId !== fingerId) return;
+    fingerId = null;
+    if (!lastXY) return;
+    pickNow(); // where the finger lifted, then no more picks until the next touch
+    lastXY = null;
+  };
+  const onLeave = (e) => {
+    if (e?.pointerType === 'touch') return;
+    fingerId = null;
     lastXY = null;
     pickNow();
   };
+  canvas.addEventListener('pointerdown', onDown, { passive: true });
   canvas.addEventListener('pointermove', onMove, { passive: true });
   canvas.addEventListener('pointerleave', onLeave);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onUp, true);
   window.addEventListener('blur', onLeave);
   // The ground under a still pointer changes while the camera moves (and only
   // then: picking reads the depth buffer, so a still view does not pick).
@@ -821,8 +846,11 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
       offMoveEnd();
       offChanged();
       bodyWatch.disconnect();
+      canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
       window.removeEventListener('blur', onLeave);
       window.removeEventListener('resize', placeStack);
       document.removeEventListener('visibilitychange', onVisibility);
