@@ -140,7 +140,8 @@ function officeQuietStart() {
 // the mapboard service and proxied below on this origin at /_board. Injected before Vite
 // reads the page, so it is built with the app and shares the app's modules
 // (Cesium, the pointer and the label host keep state per module).
-// GEV_OFFICE_BOARD=0 leaves it out.
+// GEV_OFFICE_BOARD=0 leaves it out. Live pointers (everyone's cursor on the
+// globe) ride a WebSocket proxied at /_live; GEV_OFFICE_LIVE=0 turns them off.
 const BOARD_ENTRY = '/office/board/entry.js';
 
 function officeBoard() {
@@ -157,6 +158,40 @@ function officeBoard() {
   };
 }
 
+// Stories (guided tours on the globe) is off in the office until the team
+// wants it: gev's own "not offered here" mode, the one an inline embed uses.
+// The Stories button is gone, Stories links and the voice command do nothing.
+// GEV_OFFICE_STORIES=1 brings it back.
+const STORIES_FILE = 'src/app/tools.js';
+const STORIES_ON = 'available: !isEmbeddedInline(),';
+const STORIES_OFF = 'available: false, // office: Stories off (GEV_OFFICE_STORIES=1 turns it on)';
+
+function officeStoriesOff() {
+  const off = process.env.GEV_OFFICE_STORIES !== '1';
+  if (off) {
+    let found = 0;
+    try {
+      found = count(readFileSync(new URL(STORIES_FILE, ROOT), 'utf8'), STORIES_ON);
+    } catch {
+      found = 0;
+    }
+    if (found !== 1)
+      console.warn(
+        `[office] WARNING ${STORIES_FILE}: the Stories switch moved (found ${found}). ` +
+          'Stories stays on; update office/vite.office.config.js.',
+      );
+  }
+  return {
+    name: 'gev-office-stories-off',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!off || !id.split('?')[0].endsWith('/' + STORIES_FILE)) return null;
+      const out = code.replace(STORIES_ON, STORIES_OFF);
+      return out === code ? null : { code: out, map: null };
+    },
+  };
+}
+
 export default async (env) => {
   refuseVulnerableVite();
   warnWhenUpstreamMovedAMapUrl();
@@ -164,14 +199,24 @@ export default async (env) => {
   const tileCache = process.env.GEV_TILE_CACHE_URL || 'http://127.0.0.1:4180';
   const board = process.env.GEV_BOARD_URL || 'http://127.0.0.1:4190';
   return mergeConfig(base, {
-    plugins: [sameOriginMapUrls(), officeHttps(), officeQuietStart(), officeBoard()],
+    plugins: [sameOriginMapUrls(), officeStoriesOff(), officeHttps(), officeQuietStart(), officeBoard()],
     // `vite preview` uses server.proxy too.
     server: {
       proxy: {
         '/_tiles': { target: tileCache, changeOrigin: false },
         // Not under /api: gev answers unknown /api routes itself, before any proxy.
         '/_board': { target: board, changeOrigin: false, rewrite: (path) => path.replace(/^\/_board/, '/api/board') },
+        '/_live': {
+          target: board,
+          ws: true,
+          changeOrigin: false,
+          rewrite: (path) => path.replace(/^\/_live/, '/api/board/live'),
+        },
       },
+    },
+    define: {
+      __OFFICE_LIVE__: JSON.stringify(process.env.GEV_OFFICE_LIVE !== '0'),
+      __OFFICE_STORIES__: JSON.stringify(process.env.GEV_OFFICE_STORIES === '1'),
     },
   });
 };

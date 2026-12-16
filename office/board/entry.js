@@ -11,6 +11,11 @@ import './board.css';
 import { watch } from 'vue';
 import { usePanelChromeStore } from '../../src/ui/stores/panelChrome.js';
 
+// Stories is off in the office (vite.office.config.js); its SAVE TO STORIES
+// button in AUTHORING would lead nowhere, so board.css hides it.
+if (typeof __OFFICE_STORIES__ !== 'undefined' && !__OFFICE_STORIES__)
+  document.documentElement.classList.add('office-stories-off');
+
 const PANEL_ID = 'office-board';
 const RAIL_ICON = 'map';
 const SETTLE_MS = 4000;

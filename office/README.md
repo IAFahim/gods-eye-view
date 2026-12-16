@@ -49,6 +49,22 @@ This folder is an add-on. It changes no upstream file, so merging upstream
     history and timed backups, and other map tools can use it too.
   - The 3,235 county shapes (about 1.5 MB) load only when someone opens
     County lists. `GEV_OFFICE_BOARD=0` turns the panel off.
+- **Live pointers** (`board/presence.js`). Like Figma: everyone's pointer
+  shows on the globe in their colour with their name, at the place on the
+  Earth they point at, so it lines up whatever each person's camera does.
+  Pointers glide; one that rests fades a little; one off screen becomes a
+  chip on the edge pointing its way (click it to go there). Faces in the top
+  bar show who is here; click one to see what that person sees. Click your
+  own face to set your name and colour, stop sharing your pointer or hide
+  everyone else's. A phone shows other people but shares no pointer. The
+  same connection says when a pin or list changed, so everyone sees edits
+  within a moment. Pointers are never stored. They travel over a WebSocket
+  the app server forwards at `/_live` to the board service.
+  `GEV_OFFICE_LIVE=0` turns this off.
+- **Stories off.** gev's Stories (guided tours) is switched off with gev's
+  own "not offered here" setting: no Stories button, no SAVE TO STORIES in
+  AUTHORING, and Stories links open the plain globe. `GEV_OFFICE_STORIES=1`
+  brings it back.
 
 ## Run it
 

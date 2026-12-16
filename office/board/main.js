@@ -28,6 +28,8 @@ const KEYS = {
   pins: 'office-board:pins-visible',
 };
 const POLL_MS = 5000;
+// With the live link up, changes arrive as notices; polling is only a net.
+const LIVE_POLL_MS = 30_000;
 const US_LOWER48 = [-125, 24.2, -66.9, 49.5];
 
 const read = (key, fallback) => {
@@ -339,26 +341,65 @@ export function createBoard({ gev, shell }) {
   }
 
   let polling = false;
+  let again = false;
+  let lastSynced = 0;
   async function sync() {
-    if (polling) return;
+    // A change notice during a read must not be lost: read once more after.
+    if (polling) {
+      again = true;
+      return;
+    }
     polling = true;
     try {
       apply(await api.snapshot());
+      lastSynced = Date.now();
       if (state.sync !== 'saving') state.sync = 'live';
     } catch (error) {
       state.sync = 'offline';
       if (!state.error) state.error = error.message;
     } finally {
       polling = false;
+      if (again) {
+        again = false;
+        sync();
+      }
     }
   }
   const pollTimer = setInterval(() => {
     state.now = Date.now();
-    if (document.visibilityState === 'visible') sync();
+    if (document.visibilityState !== 'visible') return;
+    if (liveUp && Date.now() - lastSynced < LIVE_POLL_MS) return;
+    sync();
   }, POLL_MS);
   const onVisible = () => document.visibilityState === 'visible' && sync();
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
+
+  // ---------- live pointers ----------
+  // Everyone's pointer on the globe and faces in the top bar (presence.js).
+  // The same socket says when the board changed, so pins and lists refresh
+  // at once. GEV_OFFICE_LIVE=0 at build time leaves it out.
+  let presence = null;
+  let liveUp = false;
+  let destroyed = false;
+  if (typeof __OFFICE_LIVE__ === 'undefined' || __OFFICE_LIVE__) {
+    import('./presence.js')
+      .then(({ createPresence }) => {
+        if (destroyed) return;
+        presence = createPresence({
+          viewer,
+          host,
+          board: 'office',
+          getName: () => state.user,
+          setName: (name) => board.setUser(name),
+          onRev: (rev) => rev !== state.rev && sync(),
+          onState: ({ status }) => {
+            liveUp = status === 'live';
+          },
+        });
+      })
+      .catch((error) => console.warn('[office board] live pointers are off:', error));
+  }
 
   /** Run a write; on success refresh, on failure explain and give the data back. */
   async function save(run, { undo, done } = {}) {
@@ -545,6 +586,7 @@ export function createBoard({ gev, shell }) {
     setUser(name) {
       state.user = String(name || '').trim().slice(0, 60);
       write(KEYS.name, state.user);
+      presence?.rename(state.user);
     },
     resumePointer() {
       state.pointerLost = false;
@@ -722,6 +764,8 @@ export function createBoard({ gev, shell }) {
     listCsv: () => listCsv(activeList.value, board.activeRows()),
 
     destroy() {
+      destroyed = true;
+      presence?.destroy();
       clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);

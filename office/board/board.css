@@ -1058,3 +1058,8 @@ body.mobile-shell.office-board-sheet:not(.recording-mode):not(.cockpit-mode):not
 .office-board-picking canvas {
   cursor: crosshair !important;
 }
+
+/* Stories is off in the office: no way into it from AUTHORING either. */
+.office-stories-off #scene-stories-btn {
+  display: none !important;
+}
