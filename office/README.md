@@ -42,6 +42,10 @@ This folder is an add-on. It changes no upstream file, so merging upstream
     line), and copy it or save it as CSV or JSON. Each list has its own
     colour on the map.
   - **Pins & notes.** Drop a pin, give it a title, a note and a colour.
+    gev's own pin button (📌 on "This view" in Context, or on a place's
+    card) also saves a shared pin there, standing on the ground, so it no
+    longer stays in one tab. Pinning the same spot again does not add a
+    second one, and unpinning in gev leaves the shared pin.
   - **Shared.** Lists and pins are shared with everyone and survive restarts.
     Deleting can be undone. They live in a separate small service, which
     the app server forwards `/_board` to (`GEV_BOARD_URL`, default

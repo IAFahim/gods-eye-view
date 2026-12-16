@@ -714,6 +714,41 @@ export function createBoard({ gev, shell }) {
       }
     },
     selectPin,
+    /**
+     * gev's own pin button (Context, a place's card) keeps its pins in one
+     * tab only; entry.js sends views and places here so everyone sees them.
+     * The same spot pinned again (gev forgets its pins on reload) selects the
+     * shared pin instead of adding a second one.
+     */
+    async shareFromGev({ title, lon, lat }) {
+      lon = Number(lon.toFixed(6));
+      lat = Number(lat.toFixed(6));
+      for (let i = 0; !lastSynced && i < 40; i++) await new Promise((r) => setTimeout(r, 250));
+      const same = pins.value.find((p) => Math.abs(p.lon - lon) < 2e-5 && Math.abs(p.lat - lat) < 2e-5);
+      if (same) {
+        selectPin(same.id, { open: !state.mobile });
+        toast(`Already shared: “${same.data.title}”`);
+        return same;
+      }
+      const ground = await layer.groundHeight(lon, lat);
+      const height = Math.round(Math.max(0, Math.min(8000, ground)));
+      const name = !title || title === 'This view' ? `View at ${lat.toFixed(4)}, ${lon.toFixed(4)}` : title;
+      try {
+        const result = await save(
+          () =>
+            api.create(
+              'pin',
+              { title: name.slice(0, 120), note: '', color: PALETTE[0], height },
+              { lon, lat },
+            ),
+          { done: 'Pin saved for everyone' },
+        );
+        selectPin(result.item.id, { open: !state.mobile });
+        return result.item;
+      } catch {
+        return null; // save() already says why on the board.
+      }
+    },
     flyToPin(id) {
       const pin = pins.value.find((p) => p.id === id);
       if (pin) {

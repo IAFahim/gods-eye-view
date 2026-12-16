@@ -10,6 +10,7 @@
 import './board.css';
 import { watch } from 'vue';
 import { usePanelChromeStore } from '../../src/ui/stores/panelChrome.js';
+import { usePinnedStore } from '../../src/ui/stores/pinned.js';
 
 // Stories is off in the office (vite.office.config.js); its SAVE TO STORIES
 // button in AUTHORING would lead nowhere, so board.css hides it.
@@ -19,6 +20,8 @@ if (typeof __OFFICE_STORIES__ !== 'undefined' && !__OFFICE_STORIES__)
 const PANEL_ID = 'office-board';
 const RAIL_ICON = 'location_on';
 const SETTLE_MS = 4000;
+/** gev pins that are a spot on the map (not a camera, a station or a flight). */
+const SHARED_PIN_KINDS = new Set(['view', 'place']);
 
 function waitFor(test, timeoutMs) {
   return new Promise((resolve) => {
@@ -243,6 +246,24 @@ async function boot() {
   const rail = document.querySelector('.gev-panel-rail--left');
   if (rail) new MutationObserver(fixIcon).observe(rail, { childList: true, subtree: true, characterData: true });
   fixIcon();
+
+  // gev's own pin button keeps a view or a place in this tab only, and it
+  // is gone on reload. Here it also saves a shared pin, so everyone in the
+  // office sees it (one way: unpinning in gev leaves the shared pin).
+  // `toggle` calls `pin` inside the store, so both are watched.
+  if (pinia) {
+    usePinnedStore(pinia).$onAction(({ name, args, store, after }) => {
+      if (name !== 'pin' && name !== 'toggle') return;
+      const entry = args[0];
+      const at = entry?.identity;
+      if (!SHARED_PIN_KINDS.has(entry?.kind) || !Number.isFinite(at?.lat) || !Number.isFinite(at?.lon)) return;
+      const was = store.isPinned(entry.key);
+      after(() => {
+        if (was || !store.isPinned(entry.key)) return;
+        loadBoard().then((b) => b?.shareFromGev({ title: entry.title || at.label, lon: at.lon, lat: at.lat }));
+      });
+    });
+  }
 
   // Shared pins appear once the app has settled, without opening anything.
   const settle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 1));

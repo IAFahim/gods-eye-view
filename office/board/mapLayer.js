@@ -590,6 +590,26 @@ export function createMapLayer({
   }
 
   return {
+    /**
+     * Ground height (metres) at a point, from the 3D buildings or terrain
+     * when they are loaded there, else 0. A pin at height 0 in the hills
+     * would sit under the ground.
+     */
+    async groundHeight(lon, lat) {
+      const at = Cesium.Cartographic.fromDegrees(lon, lat);
+      try {
+        if (scene.sampleHeightSupported) {
+          const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 4000));
+          const hits = await Promise.race([scene.sampleHeightMostDetailed([at.clone()]), timeout]);
+          const height = hits?.[0]?.height;
+          if (Number.isFinite(height)) return height;
+        }
+      } catch {
+        // Fall through to the globe.
+      }
+      const height = scene.globe?.getHeight?.(at);
+      return Number.isFinite(height) ? height : 0;
+    },
     setRegions(r) {
       regions = r;
       buildStates();
