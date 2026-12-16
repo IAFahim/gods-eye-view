@@ -549,6 +549,36 @@ export function createBoard({ gev, shell }) {
     shell.scrollToPin?.(id);
   }
 
+  const sharing = new Set();
+  /** Save a shared pin for a spot gev pinned (see shareFromGev). */
+  async function shareSpot({ title, lon, lat }) {
+    for (let i = 0; !lastSynced && i < 40; i++) await new Promise((r) => setTimeout(r, 250));
+    const same = pins.value.find((p) => Math.abs(p.lon - lon) < 2e-5 && Math.abs(p.lat - lat) < 2e-5);
+    if (same) {
+      selectPin(same.id, { open: !state.mobile });
+      toast(`Already shared: “${same.data.title}”`);
+      return same;
+    }
+    const ground = await layer.groundHeight(lon, lat);
+    const height = Math.round(Math.max(0, Math.min(8000, ground)));
+    const name = title || `View at ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    try {
+      const result = await save(
+        () =>
+          api.create(
+            'pin',
+            { title: name.slice(0, 120), note: '', color: PALETTE[0], height },
+            { lon, lat },
+          ),
+        { done: 'Pin saved for everyone' },
+      );
+      selectPin(result.item.id, { open: !state.mobile });
+      return result.item;
+    } catch {
+      return null; // save() already says why on the board.
+    }
+  }
+
   const board = {
     state,
     lists,
@@ -723,30 +753,14 @@ export function createBoard({ gev, shell }) {
     async shareFromGev({ title, lon, lat }) {
       lon = Number(lon.toFixed(6));
       lat = Number(lat.toFixed(6));
-      for (let i = 0; !lastSynced && i < 40; i++) await new Promise((r) => setTimeout(r, 250));
-      const same = pins.value.find((p) => Math.abs(p.lon - lon) < 2e-5 && Math.abs(p.lat - lat) < 2e-5);
-      if (same) {
-        selectPin(same.id, { open: !state.mobile });
-        toast(`Already shared: “${same.data.title}”`);
-        return same;
-      }
-      const ground = await layer.groundHeight(lon, lat);
-      const height = Math.round(Math.max(0, Math.min(8000, ground)));
-      const name = !title || title === 'This view' ? `View at ${lat.toFixed(4)}, ${lon.toFixed(4)}` : title;
+      // Pin, unpin, pin again while the first is still saving: one pin.
+      const spot = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+      if (sharing.has(spot)) return null;
+      sharing.add(spot);
       try {
-        const result = await save(
-          () =>
-            api.create(
-              'pin',
-              { title: name.slice(0, 120), note: '', color: PALETTE[0], height },
-              { lon, lat },
-            ),
-          { done: 'Pin saved for everyone' },
-        );
-        selectPin(result.item.id, { open: !state.mobile });
-        return result.item;
-      } catch {
-        return null; // save() already says why on the board.
+        return await shareSpot({ title, lon, lat });
+      } finally {
+        sharing.delete(spot);
       }
     },
     flyToPin(id) {

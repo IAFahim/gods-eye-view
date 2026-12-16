@@ -260,7 +260,10 @@ async function boot() {
       const was = store.isPinned(entry.key);
       after(() => {
         if (was || !store.isPinned(entry.key)) return;
-        loadBoard().then((b) => b?.shareFromGev({ title: entry.title || at.label, lon: at.lon, lat: at.lat }));
+        // A view with no place near it is called "This view" (in any
+        // language); the board names it by its coordinates instead.
+        const title = entry.kind === 'view' && !entry.viewPlace ? '' : entry.title || at.label;
+        loadBoard().then((b) => b?.shareFromGev({ title, lon: at.lon, lat: at.lat }));
       });
     });
   }
