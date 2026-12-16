@@ -177,7 +177,8 @@ async function boot() {
     mount: shell.mount,
     /** A pin was just saved: make sure the shared pins are on. */
     showPins() {
-      if (pinsLayer) pinsLayer.setEnabled(true);
+      // Saving a pin is a person's choice to see pins: remembered.
+      if (pinsLayer) pinsLayer.setEnabled(true, 'user');
       else board?.setPinsVisible(true);
     },
     setPeek(on) {
@@ -273,12 +274,14 @@ async function boot() {
       startOn: pinsOn(),
       count: () => board?.pins.value.length ?? 0,
       setOn(on) {
+        board?.setPinsVisible(on);
+      },
+      remember(on) {
         try {
           localStorage.setItem(PINS_KEY, JSON.stringify(on));
         } catch {
           // Private mode: the switch still works for this visit.
         }
-        board?.setPinsVisible(on);
       },
     });
     if (!pinsLayer && tries < LAYER_TRIES) setTimeout(() => joinLayers(tries + 1), LAYER_RETRY_MS);

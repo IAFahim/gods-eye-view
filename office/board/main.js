@@ -344,8 +344,9 @@ export function createBoard({ gev, shell, pinia = null }) {
   watch(
     () => state.pinsVisible,
     (on) => {
+      // Only a person's switch in LAYERS is remembered (pinsLayer.js): gev
+      // also hides layers on teardown and for its own modes.
       layer.setPinsVisible(on);
-      write(KEYS.pins, on);
     },
     { immediate: true },
   );
