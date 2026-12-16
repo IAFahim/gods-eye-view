@@ -203,16 +203,7 @@ const syncText = computed(
 
 <template>
   <div class="ob" @keydown.escape="s.dropping && b.cancelDrop()">
-    <div class="ob-tabs" role="tablist" aria-label="Regions board">
-      <button
-        type="button"
-        role="tab"
-        class="ob-tab"
-        :aria-selected="s.tab === 'lists'"
-        @click="b.setTab('lists')"
-      >
-        County lists <span class="ob-badge">{{ b.lists.value.length }}</span>
-      </button>
+    <div class="ob-tabs" role="tablist" aria-label="Pins and lists">
       <button
         type="button"
         role="tab"
@@ -221,6 +212,15 @@ const syncText = computed(
         @click="b.setTab('pins')"
       >
         Pins &amp; notes <span class="ob-badge">{{ b.pins.value.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="ob-tab"
+        :aria-selected="s.tab === 'lists'"
+        @click="b.setTab('lists')"
+      >
+        County lists <span class="ob-badge">{{ b.lists.value.length }}</span>
       </button>
     </div>
 

@@ -1,5 +1,5 @@
 /**
- * Office add-on entry: the Regions board (county lists, pins with notes),
+ * Office add-on entry: the PINS & LISTS board (pins with notes, county lists),
  * shared through the mapboard service (gev proxies it at /_board).
  *
  * This file stays small. It adds the panel shell to gev's left rail (or, on
@@ -17,7 +17,7 @@ if (typeof __OFFICE_STORIES__ !== 'undefined' && !__OFFICE_STORIES__)
   document.documentElement.classList.add('office-stories-off');
 
 const PANEL_ID = 'office-board';
-const RAIL_ICON = 'map';
+const RAIL_ICON = 'location_on';
 const SETTLE_MS = 4000;
 
 function waitFor(test, timeoutMs) {
@@ -33,8 +33,8 @@ function waitFor(test, timeoutMs) {
   });
 }
 
-const ICON_MAP =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 9 2.4 3 4.6v17l6-2.1 6 2.1 6-2.2v-17Zm-5.25.2 4.5 1.6v13l-4.5-1.6Zm-5.25 1 3.75-1.3v13l-3.75 1.4Zm15 12.6-3.75 1.3v-13l3.75-1.4Z"/></svg>';
+const ICON_PIN =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Zm0 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Z"/></svg>';
 const ICON_CLOSE =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5.3 12 10.9l5.6-5.6 1.1 1.1-5.6 5.6 5.6 5.6-1.1 1.1-5.6-5.6-5.6 5.6-1.1-1.1 5.6-5.6-5.6-5.6Z"/></svg>';
 
@@ -58,9 +58,9 @@ function buildShell() {
     <div data-panel-surface class="ob-surface">
       <header data-panel-header class="ob-header">
         <button type="button" class="ob-grab" aria-label="Make the sheet taller" hidden></button>
-        <span class="ob-header-icon">${ICON_MAP}</span>
-        <h2 class="panel-title panel-surface-title">REGIONS</h2>
-        <button type="button" class="ob-close" aria-label="Close Regions">${ICON_CLOSE}</button>
+        <span class="ob-header-icon">${ICON_PIN}</span>
+        <h2 class="panel-title panel-surface-title">PINS &amp; LISTS</h2>
+        <button type="button" class="ob-close" aria-label="Close Pins and lists">${ICON_CLOSE}</button>
       </header>
       <div data-panel-body data-rail-scroller class="ob-body">
         <div class="ob-mount"><p class="ob-boot">Loading the board…</p></div>
@@ -69,9 +69,9 @@ function buildShell() {
   const launcher = document.createElement('button');
   launcher.type = 'button';
   launcher.className = 'ob-launcher';
-  launcher.setAttribute('aria-label', 'Regions and notes');
-  launcher.title = 'Regions and notes';
-  launcher.innerHTML = ICON_MAP;
+  launcher.setAttribute('aria-label', 'Pins, notes and county lists');
+  launcher.title = 'Pins, notes and county lists';
+  launcher.innerHTML = ICON_PIN;
   launcher.hidden = true;
   return {
     panel,

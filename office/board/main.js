@@ -108,7 +108,7 @@ export function createBoard({ gev, shell }) {
 
   const state = reactive({
     open: false,
-    tab: 'lists',
+    tab: 'pins',
     mobile: false,
     user: read(KEYS.name, ''),
     items: [],
