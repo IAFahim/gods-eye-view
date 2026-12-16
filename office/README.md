@@ -69,6 +69,10 @@ This folder is an add-on. It changes no upstream file, so merging upstream
   declines whole numbers inside text, numbers glued to words and pairs out of
   range. gev's own reading goes first; `GEV_OFFICE_LOOSE_COORDS=0` keeps
   search strict. Tests: `node --test office/search/looseCoordinates.check.mjs`.
+- **No logo block.** The big logo and "YOUR WINDOW TO THE WORLD" in the
+  top-left corner are gone (`board/board.css`); the readout under them moves
+  up into their place and the left panels follow. On a phone the live-pointer
+  faces take the logo's corner when they fit beside the globe buttons.
 - **Stories off.** gev's Stories (guided tours) is switched off with gev's
   own "not offered here" setting: no Stories button, no SAVE TO STORIES in
   AUTHORING, and Stories links open the plain globe. `GEV_OFFICE_STORIES=1`

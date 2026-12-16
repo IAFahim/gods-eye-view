@@ -1063,3 +1063,20 @@ body.mobile-shell.office-board-sheet:not(.recording-mode):not(.cockpit-mode):not
 .office-stories-off #scene-stories-btn {
   display: none !important;
 }
+
+/* No logo and tagline in the top-left corner (owner, 2026-12-16): the office
+   wants the room for the map. The readout under it (source, place, data bus)
+   moves up into its place, and the left panels follow on their own: they lay
+   out below whatever sits above them. The top bar's reset button still goes
+   back to the whole globe. Cockpit, recording, clean and Stories views keep
+   gev's own layout. */
+#title-bar {
+  display: none !important;
+}
+@media (min-width: 721px) {
+  body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(.recording-mode)
+    #intel-hud
+    .hud-top-left {
+    top: 32px !important;
+  }
+}

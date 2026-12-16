@@ -533,6 +533,7 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
     stack.classList.toggle('is-alone', !list.length);
     dressMe();
     report();
+    placeStack();
   }
 
   function dressMe() {
@@ -663,8 +664,10 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
   document.addEventListener('keydown', onKey);
 
   // In the top bar on a desktop, left of Stories (or of the style readout when
-  // Stories is off) and centred on it; under the logo on a phone.
+  // Stories is off) and centred on it. On a phone, in the top-left corner
+  // beside the globe buttons when it fits there, else one row lower.
   function placeStack() {
+    if (!stack.isConnected) return;
     const mobile = document.body.classList.contains('mobile-shell');
     stack.classList.toggle('is-mobile', mobile);
     const anchor = [document.getElementById('hStories'), document.getElementById('style-indicator')]
@@ -674,6 +677,12 @@ export function createPresence({ viewer, host, board = 'office', getName, setNam
       stack.style.top = `${Math.round(anchor.top + anchor.height / 2 - 18)}px`;
       stack.style.right = `${Math.round(innerWidth - anchor.left + 12)}px`;
       stack.style.left = 'auto';
+    } else if (mobile) {
+      const buttons = document.getElementById('top-center-actions')?.getBoundingClientRect();
+      const fits = buttons?.height && stack.getBoundingClientRect().left + stack.offsetWidth + 10 <= buttons.left;
+      stack.style.top = fits ? `${Math.round(buttons.top + (buttons.height - stack.offsetHeight) / 2)}px` : '';
+      stack.style.right = '';
+      stack.style.left = '';
     } else {
       stack.style.top = '';
       stack.style.right = '';
