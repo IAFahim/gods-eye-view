@@ -61,6 +61,14 @@ This folder is an add-on. It changes no upstream file, so merging upstream
   within a moment. Pointers are never stored. They travel over a WebSocket
   the app server forwards at `/_live` to the board service.
   `GEV_OFFICE_LIVE=0` turns this off.
+- **Coordinates in any shape** (`search/`). gev's search reads a coordinate
+  only when the query is nothing else. The office build also finds one inside
+  whatever is pasted: `Store 12 - 30.2672, -97.7431 (verified)`, map links
+  (Google, OpenStreetMap, Apple, Bing), `Lat: … Long: …`, degrees and
+  minutes (`30°16'02"N 97°44'35"W`), GeoJSON, decimal commas. It still
+  declines whole numbers inside text, numbers glued to words and pairs out of
+  range. gev's own reading goes first; `GEV_OFFICE_LOOSE_COORDS=0` keeps
+  search strict. Tests: `node --test office/search/looseCoordinates.check.mjs`.
 - **Stories off.** gev's Stories (guided tours) is switched off with gev's
   own "not offered here" setting: no Stories button, no SAVE TO STORIES in
   AUTHORING, and Stories links open the plain globe. `GEV_OFFICE_STORIES=1`

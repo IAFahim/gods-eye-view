@@ -1,3 +1,6 @@
+// Run: node --test office/search/looseCoordinates.check.mjs
+// (Not named *.test.mjs: upstream's runner covers src/ and server/ only and
+// fails on test files it does not run.)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { looseCoordinates } from './looseCoordinates.js';
